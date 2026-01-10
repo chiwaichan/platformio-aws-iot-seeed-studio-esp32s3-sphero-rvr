@@ -27,6 +27,7 @@ SpheroRVR::SpheroRVR() :
     _gyroMaxNotifyCallback(nullptr),
     _willSleepCallback(nullptr),
     _didSleepCallback(nullptr),
+    _batteryStateChangeCallback(nullptr),
     _currentColorCallback(nullptr),
     _rgbcCallback(nullptr),
     _colorNotifyCallback(nullptr),
@@ -243,6 +244,15 @@ void SpheroRVR::setDidSleepNotifyCallback(DidSleepNotifyCallback callback) {
     _didSleepCallback = callback;
 }
 
+void SpheroRVR::enableBatteryStateChangeNotify(bool isEnabled) {
+    uint8_t data[1] = { isEnabled ? (uint8_t)1 : (uint8_t)0 };
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_POWER, RVR_CMD_ENABLE_BATTERY_STATE_NOTIFY, data, 1);
+}
+
+void SpheroRVR::setBatteryStateChangeCallback(BatteryStateChangeCallback callback) {
+    _batteryStateChangeCallback = callback;
+}
+
 // ============================================================================
 // System Info Commands
 // ============================================================================
@@ -384,21 +394,23 @@ void SpheroRVR::processPacket() {
             }
         }
         // Power: Get Battery Percentage
+        // Response format: [status byte] [percentage byte]
         else if (did == RVR_DID_POWER && cid == RVR_CMD_GET_BATTERY_PERCENTAGE) {
-            if (_batteryPercentageCallback && dataLen >= 1) {
+            if (_batteryPercentageCallback && dataLen >= 2) {
                 GetBatteryPercentageReturn result;
-                result.isSuccessful = true;
-                result.percentage = _rxBuffer[idx];
+                result.isSuccessful = (_rxBuffer[idx] == 0);  // First byte is status
+                result.percentage = _rxBuffer[idx + 1];        // Second byte is percentage
                 _batteryPercentageCallback(&result);
                 _batteryPercentageCallback = nullptr;
             }
         }
         // Power: Get Battery Voltage State
+        // Response format: [status byte] [state byte]
         else if (did == RVR_DID_POWER && cid == RVR_CMD_GET_BATTERY_VOLTAGE_STATE) {
-            if (_batteryStateCallback && dataLen >= 1) {
+            if (_batteryStateCallback && dataLen >= 2) {
                 GetBatteryVoltageStateReturn result;
-                result.isSuccessful = true;
-                result.state = static_cast<BatteryVoltageStates>(_rxBuffer[idx]);
+                result.isSuccessful = (_rxBuffer[idx] == 0);  // First byte is status
+                result.state = static_cast<BatteryVoltageStates>(_rxBuffer[idx + 1]);
                 _batteryStateCallback(&result);
                 _batteryStateCallback = nullptr;
             }
@@ -579,6 +591,13 @@ void SpheroRVR::processPacket() {
     else if (did == RVR_DID_POWER && cid == RVR_CMD_DID_SLEEP_NOTIFY) {
         if (_didSleepCallback) {
             _didSleepCallback(true);
+        }
+    }
+    // Power: Battery State Change Notify
+    else if (did == RVR_DID_POWER && cid == RVR_CMD_BATTERY_STATE_NOTIFY) {
+        if (_batteryStateChangeCallback && dataLen >= 1) {
+            BatteryVoltageStates newState = static_cast<BatteryVoltageStates>(_rxBuffer[idx]);
+            _batteryStateChangeCallback(newState);
         }
     }
     // Drive: Motor Stall Notify

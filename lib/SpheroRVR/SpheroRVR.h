@@ -409,6 +409,7 @@ struct EncoderData {
 typedef void (*GetMainApplicationVersionCallback)(GetMainApplicationVersionReturn* result);
 typedef void (*GetBatteryPercentageCallback)(GetBatteryPercentageReturn* result);
 typedef void (*GetBatteryVoltageStateCallback)(GetBatteryVoltageStateReturn* result);
+typedef void (*BatteryStateChangeCallback)(BatteryVoltageStates newState);
 typedef void (*WillSleepNotifyCallback)(bool isSuccessful);
 typedef void (*DidSleepNotifyCallback)(bool isSuccessful);
 typedef void (*MotorStallNotifyCallback)(MotorStallNotifyReturn* result);
@@ -562,6 +563,19 @@ public:
      * Set callback for did-sleep notification.
      */
     void setDidSleepNotifyCallback(DidSleepNotifyCallback callback);
+
+    /**
+     * Enable/disable battery state change notifications.
+     * Notifies when battery state changes (e.g., from OK to LOW to CRITICAL).
+     * @param isEnabled true to enable, false to disable
+     */
+    void enableBatteryStateChangeNotify(bool isEnabled);
+
+    /**
+     * Set callback for battery state change notifications.
+     * @param callback Callback function or nullptr to disable
+     */
+    void setBatteryStateChangeCallback(BatteryStateChangeCallback callback);
 
     // ========================================================================
     // System Info Commands
@@ -941,6 +955,7 @@ private:
     GyroMaxNotifyCallback _gyroMaxNotifyCallback;
     WillSleepNotifyCallback _willSleepCallback;
     DidSleepNotifyCallback _didSleepCallback;
+    BatteryStateChangeCallback _batteryStateChangeCallback;
     GetCurrentColorCallback _currentColorCallback;
     RGBCSensorValuesCallback _rgbcCallback;
     ColorDetectionNotifyCallback _colorNotifyCallback;

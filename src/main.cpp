@@ -157,6 +157,33 @@ void onGyroMax(GyroMaxNotifyReturn* result) {
 }
 
 // ============================================================================
+// Battery State Change Callback
+// ============================================================================
+
+void onBatteryStateChange(BatteryVoltageStates newState) {
+    const char* stateStr;
+    switch (newState) {
+        case BatteryVoltageStates::ok:       stateStr = "OK"; break;
+        case BatteryVoltageStates::low:      stateStr = "LOW"; break;
+        case BatteryVoltageStates::critical: stateStr = "CRITICAL"; break;
+        default:                             stateStr = "UNKNOWN"; break;
+    }
+
+    Serial.println();
+    Serial.println("******************************************");
+    Serial.printf("*** BATTERY STATE CHANGED: %s ***\n", stateStr);
+    Serial.println("******************************************");
+    Serial.println();
+
+    // Flash status LEDs based on battery state
+    if (newState == BatteryVoltageStates::critical) {
+        rvr.setStatusLEDs(255, 0, 0);  // Red for critical
+    } else if (newState == BatteryVoltageStates::low) {
+        rvr.setStatusLEDs(255, 165, 0);  // Orange for low
+    }
+}
+
+// ============================================================================
 // OLED Display Update
 // ============================================================================
 
@@ -495,6 +522,12 @@ void loop() {
                 Serial.println("Enabling gyro max detection...");
                 rvr.setGyroMaxNotifyCallback(onGyroMax);
                 rvr.enableGyroMaxNotify(true);
+                delay(50);
+
+                // Enable battery state change notifications
+                Serial.println("Enabling battery state notifications...");
+                rvr.setBatteryStateChangeCallback(onBatteryStateChange);
+                rvr.enableBatteryStateChangeNotify(true);
                 delay(50);
 
                 // Magnetometer is polled via getMagnetometerReading() in the loop
