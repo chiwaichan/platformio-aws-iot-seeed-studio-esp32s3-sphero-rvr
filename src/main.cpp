@@ -251,7 +251,7 @@ void loop() {
 
         // --------------------------------------------------------------------
         case DemoState::DRIVE_DEMO:
-            if (now - stateTimer > 1500) {
+            if (now - stateTimer > 3000) {  // 3 seconds per movement
                 if (driveStep == 0) {
                     Serial.println();
                     Serial.println("=== Drive Demo ===");
@@ -259,9 +259,9 @@ void loop() {
                     rvr.resetYaw();
                 }
                 else if (driveStep == 1) {
-                    Serial.println("Forward (speed 64)...");
-                    rvr.rawMotors(RawMotorModes::forward, 64,
-                                  RawMotorModes::forward, 64);
+                    Serial.println("Forward (speed 128)...");
+                    rvr.rawMotors(RawMotorModes::forward, 128,
+                                  RawMotorModes::forward, 128);
                 }
                 else if (driveStep == 2) {
                     Serial.println("Stop...");
@@ -269,14 +269,14 @@ void loop() {
                                   RawMotorModes::off, 0);
                 }
                 else if (driveStep == 3) {
-                    Serial.println("Reverse (speed 32)...");
-                    rvr.rawMotors(RawMotorModes::reverse, 32,
-                                  RawMotorModes::reverse, 32);
+                    Serial.println("Reverse (speed 128)...");
+                    rvr.rawMotors(RawMotorModes::reverse, 128,
+                                  RawMotorModes::reverse, 128);
                 }
                 else if (driveStep == 4) {
                     Serial.println("Spin left...");
-                    rvr.rawMotors(RawMotorModes::reverse, 48,
-                                  RawMotorModes::forward, 48);
+                    rvr.rawMotors(RawMotorModes::reverse, 100,
+                                  RawMotorModes::forward, 100);
                 }
                 else if (driveStep == 5) {
                     Serial.println("Stop.");
