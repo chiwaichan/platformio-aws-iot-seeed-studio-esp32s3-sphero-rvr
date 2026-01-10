@@ -47,15 +47,11 @@ void SpheroRVR::poll() {
     while (_serial->available()) {
         uint8_t byte = _serial->read();
 
-        // Debug: show received bytes
-        Serial.printf("[RX] 0x%02X\n", byte);
-
         if (byte == RVR_SOP) {
             // Start of new packet
             _rxIndex = 0;
             _inPacket = true;
             _escaped = false;
-            Serial.println("[RX] SOP - Start of packet");
             continue;
         }
 
@@ -219,11 +215,6 @@ void SpheroRVR::sendCommand(uint8_t targetId, uint8_t did, uint8_t cid,
                             uint8_t* data, uint8_t dataLen, bool requestResponse) {
     if (!_serial) return;
 
-    // Debug: print command being sent
-    Serial.printf("[TX] target=0x%02X did=0x%02X cid=0x%02X len=%d flags=0x%02X\n",
-                  targetId, did, cid, dataLen,
-                  RVR_FLAGS_HAS_TARGET | RVR_FLAGS_IS_ACTIVITY | (requestResponse ? RVR_FLAGS_REQUESTS_RESPONSE : 0));
-
     // Build packet (without SOP/EOP, those are added during write)
     uint8_t packet[RVR_TX_BUFFER_SIZE];
     uint8_t idx = 0;
@@ -249,14 +240,6 @@ void SpheroRVR::sendCommand(uint8_t targetId, uint8_t did, uint8_t cid,
     // Calculate checksum (sum of all bytes, inverted)
     uint8_t chksum = calculateChecksum(packet, idx);
     packet[idx++] = chksum;
-
-    // Debug: print raw packet bytes
-    Serial.print("[TX RAW] ");
-    Serial.printf("%02X ", RVR_SOP);
-    for (uint8_t i = 0; i < idx; i++) {
-        Serial.printf("%02X ", packet[i]);
-    }
-    Serial.printf("%02X\n", RVR_EOP);
 
     // Write packet with escaping
     _serial->write(RVR_SOP);

@@ -291,22 +291,15 @@ void loop() {
 
         // --------------------------------------------------------------------
         case DemoState::DONE:
-            if (now - stateTimer > 1000) {
+            // Only print once
+            static bool demoPrinted = false;
+            if (!demoPrinted) {
                 Serial.println();
                 Serial.println("==========================================");
                 Serial.println("  Demo Complete!");
                 Serial.println("==========================================");
                 Serial.println();
-                Serial.println("RVR is ready for commands.");
-                Serial.println("Use the SpheroRVR library functions:");
-                Serial.println("  rvr.rawMotors(mode, speed, mode, speed)");
-                Serial.println("  rvr.driveWithHeading(speed, heading, flags)");
-                Serial.println("  rvr.setAllLeds(group, values, count)");
-                Serial.println("  rvr.getBatteryPercentage(callback)");
-                Serial.println();
-
-                // Prevent re-running
-                stateTimer = UINT32_MAX;
+                demoPrinted = true;
             }
             break;
     }
