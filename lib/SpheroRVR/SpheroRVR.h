@@ -290,6 +290,21 @@ struct AmbientLightReturn {
     float light;        // Light level in lux (0 to ~120000)
 };
 
+// Motor thermal protection status values
+enum class ThermalProtectionStatus : uint8_t {
+    ok = 0,
+    warn = 1,
+    critical = 2
+};
+
+struct MotorThermalProtectionReturn {
+    bool isSuccessful;
+    float leftMotorTemp;        // Temperature in Celsius
+    float rightMotorTemp;       // Temperature in Celsius
+    ThermalProtectionStatus leftStatus;
+    ThermalProtectionStatus rightStatus;
+};
+
 // ============================================================================
 // Sensor Data Structures (for streaming)
 // ============================================================================
@@ -357,6 +372,14 @@ struct MagnetometerData {
     uint32_t timestamp;
 };
 
+struct MotorThermalData {
+    float leftMotorTemp;        // Temperature in Celsius
+    float rightMotorTemp;       // Temperature in Celsius
+    ThermalProtectionStatus leftStatus;
+    ThermalProtectionStatus rightStatus;
+    uint32_t timestamp;
+};
+
 // ============================================================================
 // Callback Types
 // ============================================================================
@@ -375,6 +398,8 @@ typedef void (*ColorDetectionNotifyCallback)(ColorData* data);
 typedef void (*MagnetometerReadingCallback)(MagnetometerReadingReturn* result);
 typedef void (*MagnetometerCalibrationCompleteCallback)(bool success);
 typedef void (*AmbientLightCallback)(AmbientLightReturn* result);
+typedef void (*MotorThermalProtectionCallback)(MotorThermalProtectionReturn* result);
+typedef void (*MotorThermalNotifyCallback)(MotorThermalData* data);
 
 // Generic response callback
 typedef void (*GenericResponseCallback)(bool success, uint8_t errorCode);
@@ -683,6 +708,40 @@ public:
     bool hasAmbientLightData();
 
     // ========================================================================
+    // Motor Thermal Protection
+    // ========================================================================
+
+    /**
+     * Get motor thermal protection status (one-shot).
+     * Returns temperatures and protection status for both motors.
+     * @param callback Callback function receiving thermal data
+     */
+    void getMotorThermalProtectionStatus(MotorThermalProtectionCallback callback);
+
+    /**
+     * Enable/disable motor thermal protection notifications.
+     * When enabled, receives async notifications on thermal status changes.
+     * @param enable true to enable, false to disable
+     */
+    void enableMotorThermalProtectionNotify(bool enable);
+
+    /**
+     * Set callback for motor thermal protection notifications.
+     * @param callback Callback function or nullptr to disable
+     */
+    void setMotorThermalNotifyCallback(MotorThermalNotifyCallback callback);
+
+    /**
+     * Get latest motor thermal data.
+     */
+    MotorThermalData getMotorThermal();
+
+    /**
+     * Check if motor thermal data has been received.
+     */
+    bool hasMotorThermalData();
+
+    // ========================================================================
     // LED Helper Methods (convenience wrappers)
     // ========================================================================
 
@@ -723,6 +782,8 @@ private:
     MagnetometerReadingCallback _magnetometerCallback;
     MagnetometerCalibrationCompleteCallback _magnetometerCalibrationCallback;
     AmbientLightCallback _ambientLightCallback;
+    MotorThermalProtectionCallback _motorThermalCallback;
+    MotorThermalNotifyCallback _motorThermalNotifyCallback;
 
     uint8_t _pendingProcessor;
 
@@ -733,6 +794,7 @@ private:
     ColorData _colorData;
     MagnetometerData _magnetometerData;
     AmbientLightData _ambientLightData;
+    MotorThermalData _motorThermalData;
 
     // Streaming state
     bool _imuStreamEnabled;

@@ -17,6 +17,7 @@
  *    Color: R:  128  G:   64  B:   32  Conf: 85%
  *    Compass: 45.3 degrees (NE)
  *    Light:   1200 lux
+ *    Motors:  L:25.3C(OK) R:24.8C(OK)
  *    Heading: 0.2 degrees
  *
  * ============================================================================
@@ -63,6 +64,10 @@ static const unsigned long MAG_READ_INTERVAL = 500;  // Read magnetometer every 
 // Ambient light polling (one-shot reads from Nordic processor)
 static unsigned long lastLightRead = 0;
 static const unsigned long LIGHT_READ_INTERVAL = 500;  // Read ambient light every 500ms
+
+// Motor thermal polling (one-shot reads from ST processor)
+static unsigned long lastThermalRead = 0;
+static const unsigned long THERMAL_READ_INTERVAL = 2000;  // Read temps every 2s (slower)
 
 // ============================================================================
 // Sleep Detection & Recovery
@@ -318,6 +323,14 @@ void loop() {
                 });
             }
 
+            // Periodically request motor thermal status (one-shot from ST processor)
+            if (now - lastThermalRead >= THERMAL_READ_INTERVAL) {
+                lastThermalRead = now;
+                rvr.getMotorThermalProtectionStatus([](MotorThermalProtectionReturn* r) {
+                    // Callback updates cached data - we read via getMotorThermal()
+                });
+            }
+
             // Continuous sensor display - loops forever
             if (now - lastPrintTime >= 500) {
                 lastPrintTime = now;
@@ -378,6 +391,17 @@ void loop() {
                     Serial.printf("Light:   %.0f lux\n", lux);
                 } else {
                     Serial.println("Waiting for light data...");
+                }
+
+                if (rvr.hasMotorThermalData()) {
+                    MotorThermalData thermal = rvr.getMotorThermal();
+                    const char* leftStat = thermal.leftStatus == ThermalProtectionStatus::ok ? "OK" :
+                                          thermal.leftStatus == ThermalProtectionStatus::warn ? "WARN" : "CRIT";
+                    const char* rightStat = thermal.rightStatus == ThermalProtectionStatus::ok ? "OK" :
+                                           thermal.rightStatus == ThermalProtectionStatus::warn ? "WARN" : "CRIT";
+                    Serial.printf("Motors:  L:%.1fC(%s) R:%.1fC(%s)\n",
+                                  thermal.leftMotorTemp, leftStat,
+                                  thermal.rightMotorTemp, rightStat);
                 }
 
                 Serial.printf("Heading: %.1f degrees\n", rvr.getHeading());

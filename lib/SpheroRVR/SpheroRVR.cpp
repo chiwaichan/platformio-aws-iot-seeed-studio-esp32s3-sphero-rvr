@@ -470,6 +470,40 @@ void SpheroRVR::processPacket() {
                 _ambientLightCallback = nullptr;
             }
         }
+        // Sensor: Get Motor Thermal Protection Status
+        else if (did == RVR_DID_SENSOR && cid == RVR_CMD_GET_MOTOR_THERMAL_STATUS) {
+            // Response format: [status] [left_temp float] [left_status] [right_temp float] [right_status]
+            if (_motorThermalCallback && dataLen >= 11) {
+                MotorThermalProtectionReturn result;
+                result.isSuccessful = (_rxBuffer[idx] == 0);  // First byte is status
+
+                // Left motor temp (4-byte float big-endian, starting at idx+1)
+                uint32_t rawLeftTemp = ((uint32_t)_rxBuffer[idx+1] << 24) |
+                                      ((uint32_t)_rxBuffer[idx+2] << 16) |
+                                      ((uint32_t)_rxBuffer[idx+3] << 8) |
+                                      _rxBuffer[idx+4];
+                memcpy(&result.leftMotorTemp, &rawLeftTemp, sizeof(float));
+                result.leftStatus = static_cast<ThermalProtectionStatus>(_rxBuffer[idx+5]);
+
+                // Right motor temp (4-byte float big-endian)
+                uint32_t rawRightTemp = ((uint32_t)_rxBuffer[idx+6] << 24) |
+                                       ((uint32_t)_rxBuffer[idx+7] << 16) |
+                                       ((uint32_t)_rxBuffer[idx+8] << 8) |
+                                       _rxBuffer[idx+9];
+                memcpy(&result.rightMotorTemp, &rawRightTemp, sizeof(float));
+                result.rightStatus = static_cast<ThermalProtectionStatus>(_rxBuffer[idx+10]);
+
+                // Update cached data
+                _motorThermalData.leftMotorTemp = result.leftMotorTemp;
+                _motorThermalData.rightMotorTemp = result.rightMotorTemp;
+                _motorThermalData.leftStatus = result.leftStatus;
+                _motorThermalData.rightStatus = result.rightStatus;
+                _motorThermalData.timestamp = millis();
+
+                _motorThermalCallback(&result);
+                _motorThermalCallback = nullptr;
+            }
+        }
     }
 
     // ========================================================================
@@ -517,6 +551,30 @@ void SpheroRVR::processPacket() {
             if (heading < 0) heading += 360.0f;
             _magnetometerData.heading = heading;
             _magnetometerData.timestamp = millis();
+        }
+    }
+    // Sensor: Motor Thermal Protection Notify
+    else if (did == RVR_DID_SENSOR && cid == RVR_CMD_MOTOR_THERMAL_NOTIFY) {
+        if (dataLen >= 10) {
+            // Same format as get response
+            uint32_t rawLeftTemp = ((uint32_t)_rxBuffer[idx] << 24) |
+                                  ((uint32_t)_rxBuffer[idx+1] << 16) |
+                                  ((uint32_t)_rxBuffer[idx+2] << 8) |
+                                  _rxBuffer[idx+3];
+            memcpy(&_motorThermalData.leftMotorTemp, &rawLeftTemp, sizeof(float));
+            _motorThermalData.leftStatus = static_cast<ThermalProtectionStatus>(_rxBuffer[idx+4]);
+
+            uint32_t rawRightTemp = ((uint32_t)_rxBuffer[idx+5] << 24) |
+                                   ((uint32_t)_rxBuffer[idx+6] << 16) |
+                                   ((uint32_t)_rxBuffer[idx+7] << 8) |
+                                   _rxBuffer[idx+8];
+            memcpy(&_motorThermalData.rightMotorTemp, &rawRightTemp, sizeof(float));
+            _motorThermalData.rightStatus = static_cast<ThermalProtectionStatus>(_rxBuffer[idx+9]);
+            _motorThermalData.timestamp = millis();
+
+            if (_motorThermalNotifyCallback) {
+                _motorThermalNotifyCallback(&_motorThermalData);
+            }
         }
     }
     // Sensor: Streaming Data Notify
@@ -1000,4 +1058,30 @@ AmbientLightData SpheroRVR::getAmbientLightData() {
 
 bool SpheroRVR::hasAmbientLightData() {
     return _ambientLightData.timestamp > 0;
+}
+
+// ============================================================================
+// Motor Thermal Protection
+// ============================================================================
+
+void SpheroRVR::getMotorThermalProtectionStatus(MotorThermalProtectionCallback callback) {
+    _motorThermalCallback = callback;
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_GET_MOTOR_THERMAL_STATUS, nullptr, 0, true);
+}
+
+void SpheroRVR::enableMotorThermalProtectionNotify(bool enable) {
+    uint8_t data = enable ? 1 : 0;
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_ENABLE_MOTOR_THERMAL_NOTIFY, &data, 1);
+}
+
+void SpheroRVR::setMotorThermalNotifyCallback(MotorThermalNotifyCallback callback) {
+    _motorThermalNotifyCallback = callback;
+}
+
+MotorThermalData SpheroRVR::getMotorThermal() {
+    return _motorThermalData;
+}
+
+bool SpheroRVR::hasMotorThermalData() {
+    return _motorThermalData.timestamp > 0;
 }
