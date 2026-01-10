@@ -299,7 +299,13 @@ void setup() {
     rvr.setWillSleepNotifyCallback(onWillSleep);
     rvr.setDidSleepNotifyCallback(onDidSleep);
 
-    rvr.wake();
+    // Wake RVR - send multiple times to ensure it receives
+    Serial.println("Waking RVR...");
+    for (int i = 0; i < 5; i++) {
+        rvr.wake();
+        delay(200);
+    }
+    Serial.println("RVR ready.");
 
     state = DemoState::INIT;
     stateTimer = millis();
@@ -453,7 +459,9 @@ void loop() {
             if (now - lastMagRead >= MAG_READ_INTERVAL) {
                 lastMagRead = now;
                 rvr.getMagnetometerReading([](MagnetometerReadingReturn* r) {
-                    // Callback updates cached data - we read via getCompassHeading()
+                    if (r->isSuccessful) {
+                        Serial.println("[DBG] Magnetometer response received");
+                    }
                 });
             }
 
@@ -461,7 +469,9 @@ void loop() {
             if (now - lastLightRead >= LIGHT_READ_INTERVAL) {
                 lastLightRead = now;
                 rvr.getAmbientLightSensorValue([](AmbientLightReturn* r) {
-                    // Callback updates cached data - we read via getAmbientLight()
+                    if (r->isSuccessful) {
+                        Serial.println("[DBG] Ambient light response received");
+                    }
                 });
             }
 
@@ -469,7 +479,9 @@ void loop() {
             if (now - lastThermalRead >= THERMAL_READ_INTERVAL) {
                 lastThermalRead = now;
                 rvr.getMotorThermalProtectionStatus([](MotorThermalProtectionReturn* r) {
-                    // Callback updates cached data - we read via getMotorThermal()
+                    if (r->isSuccessful) {
+                        Serial.println("[DBG] Motor thermal response received");
+                    }
                 });
             }
 
@@ -477,7 +489,9 @@ void loop() {
             if (now - lastEncoderRead >= ENCODER_READ_INTERVAL) {
                 lastEncoderRead = now;
                 rvr.getEncoderCounts([](EncoderCountsReturn* r) {
-                    // Callback updates cached data - we read via getEncoders()
+                    if (r->isSuccessful) {
+                        Serial.println("[DBG] Encoder response received");
+                    }
                 });
             }
 
