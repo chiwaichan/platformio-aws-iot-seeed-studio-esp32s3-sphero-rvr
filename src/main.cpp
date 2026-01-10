@@ -37,6 +37,10 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <SpheroRVR.h>
+#include "aws_iot.h"
+
+// AWS IoT Manager
+AWSIoTManager awsIoT;
 
 #define RVR_RX_PIN 44
 #define RVR_TX_PIN 43
@@ -93,6 +97,10 @@ static unsigned long lastDriveDemo = 0;
 static const unsigned long DRIVE_DEMO_INTERVAL = 120000;  // Every 2 minutes
 static int periodicDriveStep = -1;  // -1 = not running
 static unsigned long driveStepTimer = 0;
+
+// Cached battery values (updated via callbacks)
+static int cachedBatteryPercent = 0;
+static const char* cachedBatteryState = "UNKNOWN";
 
 // ============================================================================
 // Sleep Detection & Recovery
@@ -305,6 +313,7 @@ void onVersionReceived(GetMainApplicationVersionReturn* result) {
 
 void onBatteryPercentage(GetBatteryPercentageReturn* result) {
     if (result->isSuccessful) {
+        cachedBatteryPercent = result->percentage;
         Serial.printf("Battery: %d%%\n", result->percentage);
     } else {
         Serial.println("Failed to get battery percentage");
@@ -320,6 +329,7 @@ void onBatteryState(GetBatteryVoltageStateReturn* result) {
             case BatteryVoltageStates::critical: stateStr = "CRITICAL"; break;
             default:                             stateStr = "UNKNOWN"; break;
         }
+        cachedBatteryState = stateStr;
         Serial.printf("Battery State: %s\n", stateStr);
     }
 }
@@ -377,14 +387,121 @@ void setup() {
     state = DemoState::INIT;
     stateTimer = millis();
     lastKeepAlive = millis();
+
+    // Initialize AWS IoT (WiFi + MQTT)
+    Serial.println();
+    Serial.println("=== AWS IoT Initialization ===");
+    if (awsIoT.begin()) {
+        Serial.println("SPIFFS and certificates loaded");
+        if (awsIoT.connectWiFi()) {
+            awsIoT.connectMQTT();
+        }
+    } else {
+        Serial.println("AWS IoT init failed - continuing without cloud connectivity");
+        Serial.println("To enable: run 'pio run -t uploadfs' to upload certificates");
+    }
 }
 
 // ============================================================================
 // Main Loop
 // ============================================================================
 
+// Publish RVR telemetry to AWS IoT
+void publishRVRTelemetry() {
+    if (!awsIoT.shouldPublish()) return;
+
+    JsonDocument doc;
+
+    // Battery status (from cached values updated via callbacks)
+    doc["battery_percent"] = cachedBatteryPercent;
+    doc["battery_state"] = cachedBatteryState;
+
+    // IMU data
+    if (rvr.hasIMUData()) {
+        IMUData imu = rvr.getIMU();
+        doc["imu"]["pitch"] = imu.pitch;
+        doc["imu"]["roll"] = imu.roll;
+        doc["imu"]["yaw"] = imu.yaw;
+
+        AccelerometerData accel = rvr.getAccelerometer();
+        doc["accelerometer"]["x"] = accel.x;
+        doc["accelerometer"]["y"] = accel.y;
+        doc["accelerometer"]["z"] = accel.z;
+
+        GyroscopeData gyro = rvr.getGyroscope();
+        doc["gyroscope"]["x"] = gyro.x;
+        doc["gyroscope"]["y"] = gyro.y;
+        doc["gyroscope"]["z"] = gyro.z;
+    }
+
+    // Color sensor
+    if (rvr.hasColorData()) {
+        ColorData color = rvr.getColor();
+        doc["color"]["r"] = color.r;
+        doc["color"]["g"] = color.g;
+        doc["color"]["b"] = color.b;
+        doc["color"]["confidence"] = (color.confidence * 100) / 255;
+    }
+
+    // Magnetometer/Compass
+    if (rvr.hasMagnetometerData()) {
+        doc["compass"]["heading"] = rvr.getCompassHeading();
+    }
+
+    // Ambient light
+    if (rvr.hasAmbientLightData()) {
+        doc["ambient_light_lux"] = rvr.getAmbientLight();
+    }
+
+    // Motor thermal
+    if (rvr.hasMotorThermalData()) {
+        MotorThermalData thermal = rvr.getMotorThermal();
+        doc["motors"]["left_temp_c"] = thermal.leftMotorTemp;
+        doc["motors"]["right_temp_c"] = thermal.rightMotorTemp;
+        doc["motors"]["left_status"] = (thermal.leftStatus == ThermalProtectionStatus::ok) ? "OK" :
+                                       (thermal.leftStatus == ThermalProtectionStatus::warn) ? "WARN" : "CRIT";
+        doc["motors"]["right_status"] = (thermal.rightStatus == ThermalProtectionStatus::ok) ? "OK" :
+                                        (thermal.rightStatus == ThermalProtectionStatus::warn) ? "WARN" : "CRIT";
+    }
+
+    // Encoders
+    if (rvr.hasEncoderData()) {
+        EncoderData enc = rvr.getEncoders();
+        doc["encoders"]["left_ticks"] = enc.leftTicks;
+        doc["encoders"]["right_ticks"] = enc.rightTicks;
+    }
+
+    // Locator (position)
+    if (rvr.hasLocatorData()) {
+        LocatorData loc = rvr.getLocator();
+        doc["position"]["x_m"] = loc.x;
+        doc["position"]["y_m"] = loc.y;
+    }
+
+    // Velocity
+    if (rvr.hasVelocityData()) {
+        VelocityData vel = rvr.getVelocity();
+        doc["velocity"]["x_mps"] = vel.x;
+        doc["velocity"]["y_mps"] = vel.y;
+    }
+
+    // Speed
+    if (rvr.hasSpeedData()) {
+        doc["speed_mps"] = rvr.getSpeed();
+    }
+
+    // Heading
+    doc["heading_deg"] = rvr.getHeading();
+
+    // Publish to AWS IoT
+    awsIoT.publishTelemetry(doc);
+}
+
 void loop() {
     rvr.poll();
+
+    // Process AWS IoT (WiFi reconnect, MQTT keepalive)
+    awsIoT.loop();
 
     unsigned long now = millis();
 
@@ -543,7 +660,9 @@ void loop() {
             if (now - lastKeepAlive >= KEEP_ALIVE_INTERVAL) {
                 lastKeepAlive = now;
                 rvr.getBatteryPercentage([](GetBatteryPercentageReturn* r) {
-                    // Silent callback - just keeping RVR awake
+                    if (r->isSuccessful) {
+                        cachedBatteryPercent = r->percentage;
+                    }
                 });
             }
 
@@ -742,6 +861,9 @@ void loop() {
 
                 // Update OLED display
                 updateOLED();
+
+                // Publish telemetry to AWS IoT Core
+                publishRVRTelemetry();
             }
             break;
     }

@@ -90,10 +90,27 @@ build_project() {
     print_success "Build completed successfully"
 }
 
+# Upload filesystem (SPIFFS with certificates)
+upload_filesystem() {
+    print_header "Uploading Filesystem (Certificates)"
+
+    if [ -d "data/certs" ]; then
+        print_info "Uploading SPIFFS filesystem with certificates..."
+        pio run --target uploadfs
+        print_success "Filesystem upload completed"
+    else
+        print_warning "No data/certs directory found - skipping filesystem upload"
+    fi
+}
+
 # Upload to board
 upload_to_board() {
     print_header "Uploading to XIAO ESP32S3"
 
+    # First upload filesystem (certificates for AWS IoT)
+    upload_filesystem
+
+    # Then upload firmware
     print_info "Uploading firmware..."
     pio run --target upload
 

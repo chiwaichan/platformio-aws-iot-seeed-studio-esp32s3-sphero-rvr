@@ -1,2 +1,6 @@
 .pio
 .vscode
+
+# AWS IoT Certificates and Secrets (NEVER commit these!)
+data/certs/
+src/secrets.h
