@@ -24,6 +24,7 @@ SpheroRVR::SpheroRVR() :
     _motorFaultCallback(nullptr),
     _motorStallNotifyCallback(nullptr),
     _motorFaultNotifyCallback(nullptr),
+    _gyroMaxNotifyCallback(nullptr),
     _willSleepCallback(nullptr),
     _didSleepCallback(nullptr),
     _currentColorCallback(nullptr),
@@ -170,6 +171,19 @@ void SpheroRVR::enableMotorFaultNotify(bool isEnabled, MotorFaultNotifyCallback 
 void SpheroRVR::getMotorFaultState(GetMotorFaultStateCallback callback) {
     _motorFaultCallback = callback;
     sendCommand(RVR_PROCESSOR_ST, RVR_DID_DRIVE, RVR_CMD_GET_MOTOR_FAULT_STATE, nullptr, 0, true);
+}
+
+// ============================================================================
+// Gyro Max Notify
+// ============================================================================
+
+void SpheroRVR::enableGyroMaxNotify(bool isEnabled) {
+    uint8_t data[1] = { isEnabled ? (uint8_t)1 : (uint8_t)0 };
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_ENABLE_GYRO_MAX_NOTIFY, data, 1);
+}
+
+void SpheroRVR::setGyroMaxNotifyCallback(GyroMaxNotifyCallback callback) {
+    _gyroMaxNotifyCallback = callback;
 }
 
 // ============================================================================
@@ -584,6 +598,15 @@ void SpheroRVR::processPacket() {
             result.isSuccessful = true;
             result.isFault = _rxBuffer[idx] != 0;
             _motorFaultNotifyCallback(&result);
+        }
+    }
+    // Sensor: Gyro Max Notify
+    else if (did == RVR_DID_SENSOR && cid == RVR_CMD_GYRO_MAX_NOTIFY) {
+        if (_gyroMaxNotifyCallback && dataLen >= 1) {
+            GyroMaxNotifyReturn result;
+            result.isSuccessful = true;
+            result.flags = _rxBuffer[idx];  // Bit flags for which axes exceeded max
+            _gyroMaxNotifyCallback(&result);
         }
     }
     // Sensor: Magnetometer North Yaw Notify

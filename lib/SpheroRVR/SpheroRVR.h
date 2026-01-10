@@ -251,6 +251,11 @@ struct MotorStallNotifyReturn {
     bool isTriggered;
 };
 
+struct GyroMaxNotifyReturn {
+    bool isSuccessful;
+    uint8_t flags;      // Bit flags indicating which axes exceeded max
+};
+
 struct MotorFaultNotifyReturn {
     bool isSuccessful;
     bool isFault;
@@ -408,6 +413,7 @@ typedef void (*WillSleepNotifyCallback)(bool isSuccessful);
 typedef void (*DidSleepNotifyCallback)(bool isSuccessful);
 typedef void (*MotorStallNotifyCallback)(MotorStallNotifyReturn* result);
 typedef void (*MotorFaultNotifyCallback)(MotorFaultNotifyReturn* result);
+typedef void (*GyroMaxNotifyCallback)(GyroMaxNotifyReturn* result);
 typedef void (*GetMotorFaultStateCallback)(GetMotorFaultStateReturn* result);
 typedef void (*GetCurrentColorCallback)(GetCurrentColorReturn* result);
 typedef void (*RGBCSensorValuesCallback)(RGBCSensorValuesReturn* result);
@@ -487,6 +493,24 @@ public:
      * Get current motor fault state.
      */
     void getMotorFaultState(GetMotorFaultStateCallback callback);
+
+    // ========================================================================
+    // Gyro Max Notify
+    // ========================================================================
+
+    /**
+     * Enable/disable gyro max notifications.
+     * Notifies when angular velocity exceeds the maximum threshold.
+     * Useful for detecting collisions, tip-overs, or sudden rotations.
+     * @param isEnabled true to enable, false to disable
+     */
+    void enableGyroMaxNotify(bool isEnabled);
+
+    /**
+     * Set callback for gyro max notifications.
+     * @param callback Callback function or nullptr to disable
+     */
+    void setGyroMaxNotifyCallback(GyroMaxNotifyCallback callback);
 
     // ========================================================================
     // LED Commands
@@ -914,6 +938,7 @@ private:
     GetMotorFaultStateCallback _motorFaultCallback;
     MotorStallNotifyCallback _motorStallNotifyCallback;
     MotorFaultNotifyCallback _motorFaultNotifyCallback;
+    GyroMaxNotifyCallback _gyroMaxNotifyCallback;
     WillSleepNotifyCallback _willSleepCallback;
     DidSleepNotifyCallback _didSleepCallback;
     GetCurrentColorCallback _currentColorCallback;

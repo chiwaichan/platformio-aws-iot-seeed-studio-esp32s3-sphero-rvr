@@ -124,6 +124,39 @@ void onDidSleep(bool success) {
 }
 
 // ============================================================================
+// Motor Stall Detection Callback
+// ============================================================================
+
+void onMotorStall(MotorStallNotifyReturn* result) {
+    if (result->isSuccessful && result->isTriggered) {
+        const char* motor = (result->motorIndex == MotorIndexes::leftMotorIndex) ? "LEFT" : "RIGHT";
+        Serial.println();
+        Serial.println("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
+        Serial.printf("!!! MOTOR STALL DETECTED: %s !!!\n", motor);
+        Serial.println("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
+        Serial.println();
+
+        // Stop motors when stall detected
+        rvr.driveStop();
+    }
+}
+
+// ============================================================================
+// Gyro Max (Collision/Tip-over) Detection Callback
+// ============================================================================
+
+void onGyroMax(GyroMaxNotifyReturn* result) {
+    if (result->isSuccessful) {
+        Serial.println();
+        Serial.println("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
+        Serial.printf("!!! GYRO MAX DETECTED (flags: 0x%02X) !!!\n", result->flags);
+        Serial.println("!!! Possible collision or tip-over   !!!");
+        Serial.println("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
+        Serial.println();
+    }
+}
+
+// ============================================================================
 // OLED Display Update
 // ============================================================================
 
@@ -452,6 +485,17 @@ void loop() {
 
                 // Start color sensor on Nordic processor
                 rvr.startColorStreaming(100);
+
+                // Enable motor stall detection
+                Serial.println("Enabling motor stall detection...");
+                rvr.enableMotorStallNotify(true, onMotorStall);
+                delay(50);
+
+                // Enable gyro max detection (collision/tip-over)
+                Serial.println("Enabling gyro max detection...");
+                rvr.setGyroMaxNotifyCallback(onGyroMax);
+                rvr.enableGyroMaxNotify(true);
+                delay(50);
 
                 // Magnetometer is polled via getMagnetometerReading() in the loop
 
