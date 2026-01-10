@@ -1,12 +1,22 @@
 /**
  * Sphero RVR Controller - ESP32S3 Demo
  *
- * Demonstrates all SpheroRVR library capabilities:
- * - System info (firmware versions)
- * - Battery status
- * - LED control
- * - Motor control
- * - Continuous IMU Streaming (at the end)
+ * ============================================================================
+ * DEMO SEQUENCE - DO NOT MODIFY THIS ORDER
+ * ============================================================================
+ * 1. System Info    - Nordic & ST firmware versions
+ * 2. Battery Status - Percentage & state
+ * 3. LED Demo       - Headlights (R/G/B), Brakelights, Status LEDs
+ * 4. Drive Demo     - Forward, stop, spin, stop
+ * 5. Sensor Streaming - Loops forever displaying:
+ *
+ *    ----------------------------------------
+ *    IMU:   Pitch:    4.71  Roll:   -5.64  Yaw:    0.19
+ *    Accel: X:  -0.094g  Y:  -0.075g  Z:   0.947g
+ *    Gyro:  X:     0.1   Y:    -0.1   Z:     0.0 deg/s
+ *    Heading: 0.2 degrees
+ *
+ * ============================================================================
  *
  * Wiring:
  *   ESP32S3 TX (D6/GPIO43) -> RVR RX (UART port)
