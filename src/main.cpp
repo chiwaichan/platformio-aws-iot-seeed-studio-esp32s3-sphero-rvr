@@ -19,6 +19,9 @@
  *    Light:   1200 lux
  *    Motors:  L:25.3C(OK) R:24.8C(OK)
  *    Encoders: L:1234  R:1230 ticks
+ *    Position: X:0.125  Y:0.340 meters
+ *    Velocity: X:0.150  Y:0.020 m/s
+ *    Speed:    0.151 m/s
  *    Heading: 0.2 degrees
  *
  * ============================================================================
@@ -206,19 +209,23 @@ void updateOLED() {
         display.println("Motors: waiting...");
     }
 
-    // Line 6: Encoders
-    if (rvr.hasEncoderData()) {
-        EncoderData e = rvr.getEncoders();
-        snprintf(buf, sizeof(buf), "Enc:%ld/%ld",
-                 (long)e.leftTicks, (long)e.rightTicks);
+    // Line 6: Position (Locator)
+    if (rvr.hasLocatorData()) {
+        LocatorData loc = rvr.getLocator();
+        snprintf(buf, sizeof(buf), "Pos:%.2f,%.2fm",
+                 loc.x, loc.y);
         display.println(buf);
     } else {
-        display.println("Enc: waiting...");
+        display.println("Pos: waiting...");
     }
 
-    // Line 7: Heading
-    snprintf(buf, sizeof(buf), "Head:%.1f deg", rvr.getHeading());
-    display.println(buf);
+    // Line 7: Velocity + Speed
+    if (rvr.hasVelocityData() && rvr.hasSpeedData()) {
+        snprintf(buf, sizeof(buf), "Spd:%.2f m/s", rvr.getSpeed());
+        display.println(buf);
+    } else {
+        display.println("Spd: waiting...");
+    }
 
     display.display();
 }
@@ -429,11 +436,19 @@ void loop() {
             if (now - stateTimer > 500) {
                 Serial.println();
                 Serial.println("=== Sensor Streaming (continuous) ===");
-                Serial.println("Starting IMU + Accelerometer + Gyroscope + Color + Compass...");
+                Serial.println("Starting IMU + Accelerometer + Gyroscope + Color + Locator...");
                 Serial.println();
 
-                // Start motion sensors on ST processor
+                // Reset locator to set current position as origin
+                rvr.resetLocator();
+                delay(50);
+
+                // Start motion sensors on ST processor (IMU, Accel, Gyro)
                 rvr.startSensorStreaming(100);
+
+                // Start locator streaming (Position, Velocity, Speed) on ST processor
+                // This will reconfigure streaming to include both slot 1 and slot 2
+                rvr.startLocatorStreaming(100);
 
                 // Start color sensor on Nordic processor
                 rvr.startColorStreaming(100);
@@ -503,13 +518,7 @@ void loop() {
                 Serial.println();
                 Serial.println("========================================");
                 Serial.println("=== Periodic Drive Demo ===");
-
-                // Show on OLED
-                display.clearDisplay();
-                display.setTextSize(2);
-                display.setCursor(10, 24);
-                display.println("DRIVING...");
-                display.display();
+                // OLED will continue showing sensor data while driving
             }
 
             // Execute drive steps if active
@@ -545,7 +554,7 @@ void loop() {
                     }
                     if (periodicDriveStep >= 0) periodicDriveStep++;
                 }
-                break;  // Skip sensor display while driving
+                // Continue to sensor display below - don't skip!
             }
 
             // Continuous sensor display - loops forever
@@ -627,6 +636,29 @@ void loop() {
                                   (long)enc.leftTicks, (long)enc.rightTicks);
                 } else {
                     Serial.println("Waiting for encoder data...");
+                }
+
+                // Locator (position tracking)
+                if (rvr.hasLocatorData()) {
+                    LocatorData loc = rvr.getLocator();
+                    Serial.printf("Position: X:%.3f  Y:%.3f meters\n", loc.x, loc.y);
+                } else {
+                    Serial.println("Waiting for locator data...");
+                }
+
+                // Velocity
+                if (rvr.hasVelocityData()) {
+                    VelocityData vel = rvr.getVelocity();
+                    Serial.printf("Velocity: X:%.3f  Y:%.3f m/s\n", vel.x, vel.y);
+                } else {
+                    Serial.println("Waiting for velocity data...");
+                }
+
+                // Speed
+                if (rvr.hasSpeedData()) {
+                    Serial.printf("Speed:    %.3f m/s\n", rvr.getSpeed());
+                } else {
+                    Serial.println("Waiting for speed data...");
                 }
 
                 Serial.printf("Heading: %.1f degrees\n", rvr.getHeading());

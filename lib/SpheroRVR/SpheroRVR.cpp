@@ -44,14 +44,21 @@ SpheroRVR::SpheroRVR() :
     _ambientLightData{0, 0},
     _motorThermalData{0, 0, ThermalProtectionStatus::ok, ThermalProtectionStatus::ok, 0},
     _encoderData{0, 0, 0},
+    _locatorData{0, 0, 0},
+    _velocityData{0, 0, 0},
+    _speedData{0, 0},
     _imuStreamEnabled(false),
     _accelStreamEnabled(false),
     _gyroStreamEnabled(false),
     _colorStreamEnabled(false),
     _colorDetectionEnabled(false),
+    _locatorStreamEnabled(false),
+    _velocityStreamEnabled(false),
+    _speedStreamEnabled(false),
     _streamInterval(50),
     _enabledServicesSlot1ST(0),
-    _enabledServicesSlot1Nordic(0) {
+    _enabledServicesSlot1Nordic(0),
+    _enabledServicesSlot2ST(0) {
 }
 
 // ============================================================================
@@ -800,10 +807,17 @@ void SpheroRVR::processStreamingData(uint8_t* data, uint8_t len, uint8_t process
     uint8_t slot = tokenByte & 0x0F;
 
     if (status != 0) return;  // Invalid data
-    if (slot != RVR_SLOT_1) return;  // We only configured slot 1
 
     uint8_t offset = 1;
     uint32_t now = millis();
+
+    // Handle slot 2 (Locator, Velocity, Speed) on ST processor
+    if (slot == RVR_SLOT_2 && processor == RVR_PROCESSOR_ST) {
+        processStreamingDataSlot2(data, len);
+        return;
+    }
+
+    if (slot != RVR_SLOT_1) return;  // Unknown slot
 
     if (processor == RVR_PROCESSOR_ST) {
         // Parse ST processor data (IMU, Accelerometer, Gyroscope)
@@ -1147,4 +1161,251 @@ int32_t SpheroRVR::getRightEncoder() {
 
 bool SpheroRVR::hasEncoderData() {
     return _encoderData.timestamp > 0;
+}
+
+// ============================================================================
+// Locator (Position Tracking)
+// ============================================================================
+
+void SpheroRVR::resetLocator() {
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_RESET_LOCATOR_XY, nullptr, 0);
+    // Clear cached position data
+    _locatorData.x = 0;
+    _locatorData.y = 0;
+    _locatorData.timestamp = millis();
+}
+
+void SpheroRVR::setLocatorFlags(uint8_t flags) {
+    uint8_t data[1] = { flags };
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_SET_LOCATOR_FLAGS, data, 1);
+}
+
+void SpheroRVR::startLocatorStreaming(uint16_t intervalMs) {
+    _locatorStreamEnabled = true;
+    _velocityStreamEnabled = true;
+    _speedStreamEnabled = true;
+    _streamInterval = intervalMs < 33 ? 33 : intervalMs;
+    configureAndStartStreamingSlot2ST(_streamInterval);
+}
+
+void SpheroRVR::stopLocatorStreaming() {
+    _locatorStreamEnabled = false;
+    _velocityStreamEnabled = false;
+    _speedStreamEnabled = false;
+    _enabledServicesSlot2ST = 0;
+
+    // We need to reconfigure ST streaming to remove slot 2
+    // For now, just stop and restart slot 1 if it was active
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_STOP_STREAMING, nullptr, 0);
+    delay(10);
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_CLEAR_STREAMING, nullptr, 0);
+    delay(10);
+
+    // Restart slot 1 if it was active
+    if (_imuStreamEnabled || _accelStreamEnabled || _gyroStreamEnabled) {
+        configureAndStartStreamingST(_streamInterval);
+    }
+}
+
+void SpheroRVR::configureAndStartStreamingSlot2ST(uint16_t intervalMs) {
+    // Stop any existing streaming first on ST processor
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_STOP_STREAMING, nullptr, 0);
+    delay(10);
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_CLEAR_STREAMING, nullptr, 0);
+    delay(10);
+
+    // First, configure slot 1 if any services are enabled there
+    if (_imuStreamEnabled || _accelStreamEnabled || _gyroStreamEnabled) {
+        uint8_t configData1[32];
+        uint8_t configLen1 = 0;
+
+        _enabledServicesSlot1ST = 0;
+
+        if (_imuStreamEnabled) {
+            configData1[configLen1++] = 0x00;
+            configData1[configLen1++] = RVR_STREAM_IMU;
+            configData1[configLen1++] = RVR_STREAM_SIZE_32BIT;
+            _enabledServicesSlot1ST |= (1 << RVR_STREAM_IMU);
+        }
+
+        if (_accelStreamEnabled) {
+            configData1[configLen1++] = 0x00;
+            configData1[configLen1++] = RVR_STREAM_ACCELEROMETER;
+            configData1[configLen1++] = RVR_STREAM_SIZE_32BIT;
+            _enabledServicesSlot1ST |= (1 << RVR_STREAM_ACCELEROMETER);
+        }
+
+        if (_gyroStreamEnabled) {
+            configData1[configLen1++] = 0x00;
+            configData1[configLen1++] = RVR_STREAM_GYROSCOPE;
+            configData1[configLen1++] = RVR_STREAM_SIZE_32BIT;
+            _enabledServicesSlot1ST |= (1 << RVR_STREAM_GYROSCOPE);
+        }
+
+        if (configLen1 > 0) {
+            uint8_t cmdData1[33];
+            cmdData1[0] = RVR_SLOT_1;
+            memcpy(&cmdData1[1], configData1, configLen1);
+            sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_CONFIGURE_STREAMING,
+                        cmdData1, configLen1 + 1);
+            delay(10);
+        }
+    }
+
+    // Now configure slot 2 for locator, velocity, speed
+    uint8_t configData2[32];
+    uint8_t configLen2 = 0;
+
+    _enabledServicesSlot2ST = 0;
+
+    if (_locatorStreamEnabled) {
+        configData2[configLen2++] = 0x00;
+        configData2[configLen2++] = RVR_STREAM_LOCATOR;  // Service index 6
+        configData2[configLen2++] = RVR_STREAM_SIZE_32BIT;
+        _enabledServicesSlot2ST |= (1 << RVR_STREAM_LOCATOR);
+    }
+
+    if (_velocityStreamEnabled) {
+        configData2[configLen2++] = 0x00;
+        configData2[configLen2++] = RVR_STREAM_VELOCITY;  // Service index 7
+        configData2[configLen2++] = RVR_STREAM_SIZE_32BIT;
+        _enabledServicesSlot2ST |= (1 << RVR_STREAM_VELOCITY);
+    }
+
+    if (_speedStreamEnabled) {
+        configData2[configLen2++] = 0x00;
+        configData2[configLen2++] = RVR_STREAM_SPEED;  // Service index 8
+        configData2[configLen2++] = RVR_STREAM_SIZE_32BIT;
+        _enabledServicesSlot2ST |= (1 << RVR_STREAM_SPEED);
+    }
+
+    if (configLen2 > 0) {
+        uint8_t cmdData2[33];
+        cmdData2[0] = RVR_SLOT_2;
+        memcpy(&cmdData2[1], configData2, configLen2);
+        sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_CONFIGURE_STREAMING,
+                    cmdData2, configLen2 + 1);
+        delay(10);
+    }
+
+    // Start streaming with interval
+    uint8_t startData[2];
+    startData[0] = (intervalMs >> 8) & 0xFF;
+    startData[1] = intervalMs & 0xFF;
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_START_STREAMING, startData, 2);
+}
+
+void SpheroRVR::processStreamingDataSlot2(uint8_t* data, uint8_t len) {
+    if (len < 1) return;
+
+    uint8_t offset = 1;  // Skip token byte
+    uint32_t now = millis();
+
+    // Locator (index 6): x, y - 2 x 4 bytes = 8 bytes
+    if (_locatorStreamEnabled && (_enabledServicesSlot2ST & (1 << RVR_STREAM_LOCATOR))) {
+        if (offset + 8 <= len) {
+            uint32_t rawX = ((uint32_t)data[offset] << 24) |
+                           ((uint32_t)data[offset+1] << 16) |
+                           ((uint32_t)data[offset+2] << 8) |
+                           data[offset+3];
+            uint32_t rawY = ((uint32_t)data[offset+4] << 24) |
+                           ((uint32_t)data[offset+5] << 16) |
+                           ((uint32_t)data[offset+6] << 8) |
+                           data[offset+7];
+
+            // Locator range: approx -16000 to 16000 meters (though practical range is smaller)
+            _locatorData.x = normalizeValue(rawX, -16000.0f, 16000.0f);
+            _locatorData.y = normalizeValue(rawY, -16000.0f, 16000.0f);
+            _locatorData.timestamp = now;
+
+            offset += 8;
+        }
+    }
+
+    // Velocity (index 7): x, y - 2 x 4 bytes = 8 bytes
+    if (_velocityStreamEnabled && (_enabledServicesSlot2ST & (1 << RVR_STREAM_VELOCITY))) {
+        if (offset + 8 <= len) {
+            uint32_t rawX = ((uint32_t)data[offset] << 24) |
+                           ((uint32_t)data[offset+1] << 16) |
+                           ((uint32_t)data[offset+2] << 8) |
+                           data[offset+3];
+            uint32_t rawY = ((uint32_t)data[offset+4] << 24) |
+                           ((uint32_t)data[offset+5] << 16) |
+                           ((uint32_t)data[offset+6] << 8) |
+                           data[offset+7];
+
+            // Velocity range: -5 to 5 m/s (RVR max speed ~2 m/s)
+            _velocityData.x = normalizeValue(rawX, -5.0f, 5.0f);
+            _velocityData.y = normalizeValue(rawY, -5.0f, 5.0f);
+            _velocityData.timestamp = now;
+
+            offset += 8;
+        }
+    }
+
+    // Speed (index 8): scalar - 1 x 4 bytes = 4 bytes
+    if (_speedStreamEnabled && (_enabledServicesSlot2ST & (1 << RVR_STREAM_SPEED))) {
+        if (offset + 4 <= len) {
+            uint32_t rawSpeed = ((uint32_t)data[offset] << 24) |
+                               ((uint32_t)data[offset+1] << 16) |
+                               ((uint32_t)data[offset+2] << 8) |
+                               data[offset+3];
+
+            // Speed range: 0 to 5 m/s
+            _speedData.speed = normalizeValue(rawSpeed, 0.0f, 5.0f);
+            _speedData.timestamp = now;
+        }
+    }
+}
+
+LocatorData SpheroRVR::getLocator() {
+    return _locatorData;
+}
+
+float SpheroRVR::getPositionX() {
+    return _locatorData.x;
+}
+
+float SpheroRVR::getPositionY() {
+    return _locatorData.y;
+}
+
+bool SpheroRVR::hasLocatorData() {
+    return _locatorData.timestamp > 0;
+}
+
+// ============================================================================
+// Velocity
+// ============================================================================
+
+VelocityData SpheroRVR::getVelocity() {
+    return _velocityData;
+}
+
+float SpheroRVR::getVelocityX() {
+    return _velocityData.x;
+}
+
+float SpheroRVR::getVelocityY() {
+    return _velocityData.y;
+}
+
+bool SpheroRVR::hasVelocityData() {
+    return _velocityData.timestamp > 0;
+}
+
+// ============================================================================
+// Speed
+// ============================================================================
+
+SpeedData SpheroRVR::getSpeedData() {
+    return _speedData;
+}
+
+float SpheroRVR::getSpeed() {
+    return _speedData.speed;
+}
+
+bool SpheroRVR::hasSpeedData() {
+    return _speedData.timestamp > 0;
 }

@@ -356,6 +356,11 @@ struct VelocityData {
     uint32_t timestamp;
 };
 
+struct SpeedData {
+    float speed;    // Scalar speed in m/s
+    uint32_t timestamp;
+};
+
 struct ColorData {
     uint8_t r;
     uint8_t g;
@@ -786,6 +791,97 @@ public:
     bool hasEncoderData();
 
     // ========================================================================
+    // Locator (Position Tracking)
+    // ========================================================================
+
+    /**
+     * Reset the locator X and Y position to zero.
+     * Call this to set the current position as the origin.
+     */
+    void resetLocator();
+
+    /**
+     * Set locator flags.
+     * @param flags Locator configuration flags (0 = default)
+     */
+    void setLocatorFlags(uint8_t flags);
+
+    /**
+     * Start locator streaming (position + velocity + speed).
+     * Streams X/Y position in meters, velocity vector in m/s, and scalar speed.
+     * @param intervalMs Streaming interval in milliseconds (min 33ms)
+     */
+    void startLocatorStreaming(uint16_t intervalMs = 50);
+
+    /**
+     * Stop locator streaming.
+     */
+    void stopLocatorStreaming();
+
+    /**
+     * Get latest locator position data.
+     */
+    LocatorData getLocator();
+
+    /**
+     * Get X position in meters.
+     */
+    float getPositionX();
+
+    /**
+     * Get Y position in meters.
+     */
+    float getPositionY();
+
+    /**
+     * Check if locator data has been received.
+     */
+    bool hasLocatorData();
+
+    // ========================================================================
+    // Velocity
+    // ========================================================================
+
+    /**
+     * Get latest velocity data (X/Y components in m/s).
+     */
+    VelocityData getVelocity();
+
+    /**
+     * Get velocity X component in m/s.
+     */
+    float getVelocityX();
+
+    /**
+     * Get velocity Y component in m/s.
+     */
+    float getVelocityY();
+
+    /**
+     * Check if velocity data has been received.
+     */
+    bool hasVelocityData();
+
+    // ========================================================================
+    // Speed
+    // ========================================================================
+
+    /**
+     * Get latest speed data (scalar speed in m/s).
+     */
+    SpeedData getSpeedData();
+
+    /**
+     * Get current speed in m/s.
+     */
+    float getSpeed();
+
+    /**
+     * Check if speed data has been received.
+     */
+    bool hasSpeedData();
+
+    // ========================================================================
     // LED Helper Methods (convenience wrappers)
     // ========================================================================
 
@@ -841,6 +937,9 @@ private:
     AmbientLightData _ambientLightData;
     MotorThermalData _motorThermalData;
     EncoderData _encoderData;
+    LocatorData _locatorData;
+    VelocityData _velocityData;
+    SpeedData _speedData;
 
     // Streaming state
     bool _imuStreamEnabled;
@@ -848,11 +947,15 @@ private:
     bool _gyroStreamEnabled;
     bool _colorStreamEnabled;
     bool _colorDetectionEnabled;
+    bool _locatorStreamEnabled;
+    bool _velocityStreamEnabled;
+    bool _speedStreamEnabled;
     uint16_t _streamInterval;
 
     // Track which services are enabled in current slot config
     uint8_t _enabledServicesSlot1ST;      // ST processor (IMU, Accel, Gyro)
     uint8_t _enabledServicesSlot1Nordic;  // Nordic processor (Color)
+    uint8_t _enabledServicesSlot2ST;      // ST processor (Locator, Velocity, Speed)
 
     // Internal methods
     void sendCommand(uint8_t targetId, uint8_t did, uint8_t cid,
@@ -864,7 +967,9 @@ private:
     // Streaming helpers
     void configureAndStartStreamingST(uint16_t intervalMs);
     void configureAndStartStreamingNordic(uint16_t intervalMs);
+    void configureAndStartStreamingSlot2ST(uint16_t intervalMs);
     void processStreamingData(uint8_t* data, uint8_t len, uint8_t processor);
+    void processStreamingDataSlot2(uint8_t* data, uint8_t len);
     float normalizeValue(uint32_t raw, float minVal, float maxVal);
 };
 
