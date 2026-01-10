@@ -669,41 +669,25 @@ void loop() {
             // Periodically request magnetometer reading (one-shot from ST processor)
             if (now - lastMagRead >= MAG_READ_INTERVAL) {
                 lastMagRead = now;
-                rvr.getMagnetometerReading([](MagnetometerReadingReturn* r) {
-                    if (r->isSuccessful) {
-                        Serial.println("[DBG] Magnetometer response received");
-                    }
-                });
+                rvr.getMagnetometerReading([](MagnetometerReadingReturn* r) {});
             }
 
             // Periodically request ambient light reading (one-shot from Nordic processor)
             if (now - lastLightRead >= LIGHT_READ_INTERVAL) {
                 lastLightRead = now;
-                rvr.getAmbientLightSensorValue([](AmbientLightReturn* r) {
-                    if (r->isSuccessful) {
-                        Serial.println("[DBG] Ambient light response received");
-                    }
-                });
+                rvr.getAmbientLightSensorValue([](AmbientLightReturn* r) {});
             }
 
             // Periodically request motor thermal status (one-shot from ST processor)
             if (now - lastThermalRead >= THERMAL_READ_INTERVAL) {
                 lastThermalRead = now;
-                rvr.getMotorThermalProtectionStatus([](MotorThermalProtectionReturn* r) {
-                    if (r->isSuccessful) {
-                        Serial.println("[DBG] Motor thermal response received");
-                    }
-                });
+                rvr.getMotorThermalProtectionStatus([](MotorThermalProtectionReturn* r) {});
             }
 
             // Periodically request encoder counts (one-shot from ST processor)
             if (now - lastEncoderRead >= ENCODER_READ_INTERVAL) {
                 lastEncoderRead = now;
-                rvr.getEncoderCounts([](EncoderCountsReturn* r) {
-                    if (r->isSuccessful) {
-                        Serial.println("[DBG] Encoder response received");
-                    }
-                });
+                rvr.getEncoderCounts([](EncoderCountsReturn* r) {});
             }
 
             // Periodic drive demo every 2 minutes
