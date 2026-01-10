@@ -67,6 +67,36 @@
 #define RVR_CMD_DRIVE_TANK_NORMALIZED   0x33
 #define RVR_CMD_DRIVE_STOP              0x42
 
+// Sensor Commands (0x18)
+#define RVR_CMD_CONFIGURE_STREAMING     0x39
+#define RVR_CMD_START_STREAMING         0x3A
+#define RVR_CMD_STOP_STREAMING          0x3B
+#define RVR_CMD_CLEAR_STREAMING         0x3C
+#define RVR_CMD_STREAMING_DATA_NOTIFY   0x3D
+
+// Streaming Service IDs (indices in SDK streaming_services dict)
+#define RVR_STREAM_QUATERNION       0
+#define RVR_STREAM_IMU              1
+#define RVR_STREAM_ACCELEROMETER    2
+#define RVR_STREAM_COLOR_DETECTION  3
+#define RVR_STREAM_GYROSCOPE        4
+#define RVR_STREAM_CORE_TIME_LOWER  5
+#define RVR_STREAM_LOCATOR          6
+#define RVR_STREAM_VELOCITY         7
+#define RVR_STREAM_SPEED            8
+#define RVR_STREAM_CORE_TIME_UPPER  9
+#define RVR_STREAM_AMBIENT_LIGHT    10
+
+// Streaming Slots
+#define RVR_SLOT_1  1   // quaternion, imu, accelerometer, gyroscope (ST), color (Nordic)
+#define RVR_SLOT_2  2   // locator, velocity, speed (ST), ambient_light (Nordic)
+#define RVR_SLOT_3  3   // core_time (ST)
+
+// Streaming Data Sizes
+#define RVR_STREAM_SIZE_8BIT   0
+#define RVR_STREAM_SIZE_16BIT  1
+#define RVR_STREAM_SIZE_32BIT  2
+
 // IO Commands (0x1A)
 #define RVR_CMD_SET_ALL_LEDS            0x1A
 #define RVR_CMD_RELEASE_LED_REQUESTS    0x4E
@@ -193,6 +223,65 @@ struct MotorFaultNotifyReturn {
 struct GetMotorFaultStateReturn {
     bool isSuccessful;
     bool isFault;
+};
+
+// ============================================================================
+// Sensor Data Structures (for streaming)
+// ============================================================================
+
+struct IMUData {
+    float pitch;    // -180 to 180 degrees
+    float roll;     // -90 to 90 degrees
+    float yaw;      // -180 to 180 degrees
+    uint32_t timestamp;  // Last update time (millis)
+};
+
+struct AccelerometerData {
+    float x;        // -16 to 16 g
+    float y;
+    float z;
+    uint32_t timestamp;
+};
+
+struct GyroscopeData {
+    float x;        // -2000 to 2000 deg/s
+    float y;
+    float z;
+    uint32_t timestamp;
+};
+
+struct QuaternionData {
+    float w;        // -1 to 1
+    float x;
+    float y;
+    float z;
+    uint32_t timestamp;
+};
+
+struct LocatorData {
+    float x;        // Position in meters
+    float y;
+    uint32_t timestamp;
+};
+
+struct VelocityData {
+    float x;        // Velocity in m/s
+    float y;
+    uint32_t timestamp;
+};
+
+struct ColorData {
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    uint8_t index;
+    uint8_t confidence;
+    uint32_t timestamp;
+};
+
+struct AmbientLightData {
+    float light;    // 0 to 120000 lux
+    uint32_t timestamp;
 };
 
 // ============================================================================
@@ -338,6 +427,80 @@ public:
      */
     void getMainApplicationVersion(uint8_t target, GetMainApplicationVersionCallback callback);
 
+    // ========================================================================
+    // Sensor Streaming (NEW - cached value pattern)
+    // ========================================================================
+
+    /**
+     * Start IMU streaming at specified interval.
+     * @param intervalMs Streaming interval in milliseconds (min 33ms)
+     */
+    void startIMUStreaming(uint16_t intervalMs = 50);
+
+    /**
+     * Start accelerometer streaming at specified interval.
+     * @param intervalMs Streaming interval in milliseconds (min 33ms)
+     */
+    void startAccelerometerStreaming(uint16_t intervalMs = 50);
+
+    /**
+     * Start gyroscope streaming at specified interval.
+     * @param intervalMs Streaming interval in milliseconds (min 33ms)
+     */
+    void startGyroscopeStreaming(uint16_t intervalMs = 50);
+
+    /**
+     * Start full sensor streaming (IMU + Accelerometer + Gyroscope).
+     * @param intervalMs Streaming interval in milliseconds (min 33ms)
+     */
+    void startSensorStreaming(uint16_t intervalMs = 50);
+
+    /**
+     * Stop all sensor streaming.
+     */
+    void stopSensorStreaming();
+
+    // ========================================================================
+    // Sensor Getters (instant - returns cached values)
+    // ========================================================================
+
+    /** Get latest IMU data (pitch, roll, yaw). */
+    IMUData getIMU();
+
+    /** Get latest accelerometer data (x, y, z in g). */
+    AccelerometerData getAccelerometer();
+
+    /** Get latest gyroscope data (x, y, z in deg/s). */
+    GyroscopeData getGyroscope();
+
+    /** Convenience: Get current heading (yaw) in degrees. */
+    float getHeading();
+
+    /** Convenience: Get current pitch in degrees. */
+    float getPitch();
+
+    /** Convenience: Get current roll in degrees. */
+    float getRoll();
+
+    /** Check if IMU data has been received. */
+    bool hasIMUData();
+
+    // ========================================================================
+    // LED Helper Methods (convenience wrappers)
+    // ========================================================================
+
+    /** Set both headlights to specified RGB color. */
+    void setHeadlights(uint8_t r, uint8_t g, uint8_t b);
+
+    /** Set both brakelights to specified RGB color. */
+    void setBrakelights(uint8_t r, uint8_t g, uint8_t b);
+
+    /** Set left and right status LEDs to specified RGB color. */
+    void setStatusLEDs(uint8_t r, uint8_t g, uint8_t b);
+
+    /** Set all LEDs to specified RGB color. */
+    void setAllLEDsColor(uint8_t r, uint8_t g, uint8_t b);
+
 private:
     HardwareSerial* _serial;
     uint8_t _seq;
@@ -360,12 +523,31 @@ private:
 
     uint8_t _pendingProcessor;
 
+    // Cached sensor data (updated by streaming)
+    IMUData _imuData;
+    AccelerometerData _accelData;
+    GyroscopeData _gyroData;
+
+    // Streaming state
+    bool _imuStreamEnabled;
+    bool _accelStreamEnabled;
+    bool _gyroStreamEnabled;
+    uint16_t _streamInterval;
+
+    // Track which services are enabled in current slot config
+    uint8_t _enabledServicesSlot1;  // Bitmask of enabled services
+
     // Internal methods
     void sendCommand(uint8_t targetId, uint8_t did, uint8_t cid,
                      uint8_t* data, uint8_t dataLen, bool requestResponse = false);
     void processPacket();
     uint8_t calculateChecksum(uint8_t* data, uint16_t len);
     void writeEscaped(uint8_t byte);
+
+    // Streaming helpers
+    void configureAndStartStreaming(uint16_t intervalMs);
+    void processStreamingData(uint8_t* data, uint8_t len);
+    float normalizeValue(uint32_t raw, float minVal, float maxVal);
 };
 
 // Global instance

@@ -1,11 +1,12 @@
 /**
  * Sphero RVR Controller - ESP32S3 Demo
  *
- * Demonstrates the SpheroRVR library capabilities:
+ * Demonstrates all SpheroRVR library capabilities:
  * - System info (firmware versions)
  * - Battery status
  * - LED control
  * - Motor control
+ * - Continuous IMU Streaming (at the end)
  *
  * Wiring:
  *   ESP32S3 TX (D6/GPIO43) -> RVR RX (UART port)
@@ -16,8 +17,6 @@
 #include <Arduino.h>
 #include <SpheroRVR.h>
 
-// XIAO ESP32S3 UART pins for RVR communication
-// D6 (GPIO43) = TX, D7 (GPIO44) = RX
 #define RVR_RX_PIN 44
 #define RVR_TX_PIN 43
 
@@ -28,13 +27,15 @@ enum class DemoState {
     GET_BATTERY,
     LED_DEMO,
     DRIVE_DEMO,
-    DONE
+    START_STREAMING,
+    STREAMING_LOOP   // Final state - loops forever
 };
 
 static DemoState state = DemoState::INIT;
 static unsigned long stateTimer = 0;
 static int ledStep = 0;
 static int driveStep = 0;
+static unsigned long lastPrintTime = 0;
 
 // ============================================================================
 // Callbacks
@@ -71,46 +72,12 @@ void onBatteryState(GetBatteryVoltageStateReturn* result) {
 }
 
 // ============================================================================
-// LED Helper Functions
-// ============================================================================
-
-// Set both headlights to a specific color
-void setHeadlights(uint8_t r, uint8_t g, uint8_t b) {
-    // Build LED group bitmask for both headlights
-    uint32_t ledGroup = 0;
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::rightHeadlightRed));
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::rightHeadlightGreen));
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::rightHeadlightBlue));
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::leftHeadlightRed));
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::leftHeadlightGreen));
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::leftHeadlightBlue));
-
-    // RGB values for right headlight, then left headlight
-    uint8_t values[] = {r, g, b, r, g, b};
-    rvr.setAllLeds(ledGroup, values, 6);
-}
-
-// Set all status LEDs to a color
-void setStatusLeds(uint8_t r, uint8_t g, uint8_t b) {
-    uint32_t ledGroup = 0;
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::leftStatusIndicationRed));
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::leftStatusIndicationGreen));
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::leftStatusIndicationBlue));
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::rightStatusIndicationRed));
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::rightStatusIndicationGreen));
-    ledGroup |= (1UL << static_cast<uint8_t>(LEDs::rightStatusIndicationBlue));
-
-    uint8_t values[] = {r, g, b, r, g, b};
-    rvr.setAllLeds(ledGroup, values, 6);
-}
-
-// ============================================================================
 // Setup
 // ============================================================================
 
 void setup() {
     Serial.begin(115200);
-    delay(3000);  // Wait for USB CDC to initialize
+    delay(3000);
 
     Serial.println();
     Serial.println("==========================================");
@@ -118,40 +85,13 @@ void setup() {
     Serial.println("==========================================");
     Serial.println();
 
-    // Configure Serial1 for RVR communication at 115200 baud
     Serial1.begin(115200, SERIAL_8N1, RVR_RX_PIN, RVR_TX_PIN);
-
-    // === LOOPBACK TEST ===
-    // Connect GPIO43 (TX) to GPIO44 (RX) with a jumper wire
-    // This tests if Serial1 is working correctly
-    Serial.println("=== Serial Loopback Test ===");
-    Serial.println("(Connect TX pin 43 to RX pin 44 with a jumper)");
-    Serial.println();
-
-    Serial1.write("TEST");
-    delay(100);
-
-    if (Serial1.available()) {
-        Serial.print("Loopback received: ");
-        while (Serial1.available()) {
-            Serial.write(Serial1.read());
-        }
-        Serial.println();
-        Serial.println("Serial1 is WORKING!");
-    } else {
-        Serial.println("No loopback data received.");
-        Serial.println("This is normal if connected to RVR.");
-    }
-    Serial.println();
-    // === END LOOPBACK TEST ===
-
     rvr.configUART(&Serial1);
 
     Serial.println("Connecting to RVR...");
     Serial.printf("TX Pin: GPIO%d, RX Pin: GPIO%d\n", RVR_TX_PIN, RVR_RX_PIN);
     Serial.println();
 
-    // Wake up the RVR (in case it's sleeping)
     rvr.wake();
 
     state = DemoState::INIT;
@@ -159,18 +99,11 @@ void setup() {
 }
 
 // ============================================================================
-// Main Loop - State Machine Demo
+// Main Loop
 // ============================================================================
 
 void loop() {
-    // Poll for RVR responses
     rvr.poll();
-
-    // Debug: print any raw bytes received
-    // while (Serial1.available()) {
-    //     uint8_t b = Serial1.read();
-    //     Serial.printf("[RAW RX] 0x%02X\n", b);
-    // }
 
     unsigned long now = millis();
 
@@ -179,11 +112,10 @@ void loop() {
         case DemoState::INIT:
             if (now - stateTimer > 2000) {
                 Serial.println("=== System Info ===");
-                state = DemoState::GET_VERSIONS;
-                stateTimer = now;
-
                 Serial.println("Nordic processor:");
                 rvr.getMainApplicationVersion(RVR_PROCESSOR_NORDIC, onVersionReceived);
+                state = DemoState::GET_VERSIONS;
+                stateTimer = now;
             }
             break;
 
@@ -192,7 +124,6 @@ void loop() {
             if (now - stateTimer > 500) {
                 Serial.println("ST processor:");
                 rvr.getMainApplicationVersion(RVR_PROCESSOR_ST, onVersionReceived);
-
                 state = DemoState::GET_BATTERY;
                 stateTimer = now;
             }
@@ -205,7 +136,6 @@ void loop() {
                 Serial.println("=== Battery Status ===");
                 rvr.getBatteryPercentage(onBatteryPercentage);
                 rvr.getBatteryVoltageState(onBatteryState);
-
                 state = DemoState::LED_DEMO;
                 stateTimer = now;
                 ledStep = 0;
@@ -214,36 +144,34 @@ void loop() {
 
         // --------------------------------------------------------------------
         case DemoState::LED_DEMO:
-            if (now - stateTimer > 1000) {
+            if (now - stateTimer > 800) {
                 if (ledStep == 0) {
                     Serial.println();
                     Serial.println("=== LED Demo ===");
                     Serial.println("Headlights: RED");
-                    setHeadlights(255, 0, 0);
+                    rvr.setHeadlights(255, 0, 0);
                 }
                 else if (ledStep == 1) {
                     Serial.println("Headlights: GREEN");
-                    setHeadlights(0, 255, 0);
+                    rvr.setHeadlights(0, 255, 0);
                 }
                 else if (ledStep == 2) {
                     Serial.println("Headlights: BLUE");
-                    setHeadlights(0, 0, 255);
+                    rvr.setHeadlights(0, 0, 255);
                 }
                 else if (ledStep == 3) {
-                    Serial.println("Headlights: WHITE");
-                    setHeadlights(255, 255, 255);
+                    Serial.println("Brakelights: YELLOW");
+                    rvr.setBrakelights(255, 255, 0);
                 }
                 else if (ledStep == 4) {
                     Serial.println("Status LEDs: PURPLE");
-                    setStatusLeds(255, 0, 255);
+                    rvr.setStatusLEDs(255, 0, 255);
                 }
                 else {
-                    // Release LED control back to RVR
                     rvr.releaseLedRequests();
                     state = DemoState::DRIVE_DEMO;
                     driveStep = 0;
                 }
-
                 ledStep++;
                 stateTimer = now;
             }
@@ -251,7 +179,7 @@ void loop() {
 
         // --------------------------------------------------------------------
         case DemoState::DRIVE_DEMO:
-            if (now - stateTimer > 3000) {  // 3 seconds per movement
+            if (now - stateTimer > 2000) {
                 if (driveStep == 0) {
                     Serial.println();
                     Serial.println("=== Drive Demo ===");
@@ -259,47 +187,64 @@ void loop() {
                     rvr.resetYaw();
                 }
                 else if (driveStep == 1) {
-                    Serial.println("Forward (speed 128)...");
-                    rvr.rawMotors(RawMotorModes::forward, 128,
-                                  RawMotorModes::forward, 128);
+                    Serial.println("Forward (speed 100)...");
+                    rvr.rawMotors(RawMotorModes::forward, 100,
+                                  RawMotorModes::forward, 100);
                 }
                 else if (driveStep == 2) {
                     Serial.println("Stop...");
-                    rvr.rawMotors(RawMotorModes::off, 0,
-                                  RawMotorModes::off, 0);
+                    rvr.driveStop();
                 }
                 else if (driveStep == 3) {
-                    Serial.println("Reverse (speed 128)...");
-                    rvr.rawMotors(RawMotorModes::reverse, 128,
-                                  RawMotorModes::reverse, 128);
+                    Serial.println("Spin left...");
+                    rvr.rawMotors(RawMotorModes::reverse, 80,
+                                  RawMotorModes::forward, 80);
                 }
                 else if (driveStep == 4) {
-                    Serial.println("Spin left...");
-                    rvr.rawMotors(RawMotorModes::reverse, 100,
-                                  RawMotorModes::forward, 100);
-                }
-                else if (driveStep == 5) {
                     Serial.println("Stop.");
                     rvr.driveStop();
-                    state = DemoState::DONE;
+                    state = DemoState::START_STREAMING;
                 }
-
                 driveStep++;
                 stateTimer = now;
             }
             break;
 
         // --------------------------------------------------------------------
-        case DemoState::DONE:
-            // Only print once
-            static bool demoPrinted = false;
-            if (!demoPrinted) {
+        case DemoState::START_STREAMING:
+            if (now - stateTimer > 500) {
                 Serial.println();
-                Serial.println("==========================================");
-                Serial.println("  Demo Complete!");
-                Serial.println("==========================================");
+                Serial.println("=== Sensor Streaming (continuous) ===");
+                Serial.println("Starting IMU + Accelerometer + Gyroscope...");
                 Serial.println();
-                demoPrinted = true;
+                rvr.startSensorStreaming(100);
+                state = DemoState::STREAMING_LOOP;
+                lastPrintTime = now;
+            }
+            break;
+
+        // --------------------------------------------------------------------
+        case DemoState::STREAMING_LOOP:
+            // Continuous sensor display - loops forever
+            if (now - lastPrintTime >= 500) {
+                lastPrintTime = now;
+
+                if (rvr.hasIMUData()) {
+                    IMUData imu = rvr.getIMU();
+                    AccelerometerData accel = rvr.getAccelerometer();
+                    GyroscopeData gyro = rvr.getGyroscope();
+
+                    Serial.println("----------------------------------------");
+                    Serial.printf("IMU:   Pitch: %7.2f  Roll: %7.2f  Yaw: %7.2f\n",
+                                  imu.pitch, imu.roll, imu.yaw);
+                    Serial.printf("Accel: X: %7.3fg  Y: %7.3fg  Z: %7.3fg\n",
+                                  accel.x, accel.y, accel.z);
+                    Serial.printf("Gyro:  X: %7.1f   Y: %7.1f   Z: %7.1f deg/s\n",
+                                  gyro.x, gyro.y, gyro.z);
+                    Serial.printf("Heading: %.1f degrees\n", rvr.getHeading());
+                } else {
+                    Serial.println("Waiting for IMU data...");
+                }
             }
             break;
     }
