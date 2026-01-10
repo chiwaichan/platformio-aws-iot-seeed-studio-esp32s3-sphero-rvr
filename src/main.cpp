@@ -18,6 +18,7 @@
  *    Compass: 45.3 degrees (NE)
  *    Light:   1200 lux
  *    Motors:  L:25.3C(OK) R:24.8C(OK)
+ *    Encoders: L:1234  R:1230 ticks
  *    Heading: 0.2 degrees
  *
  * ============================================================================
@@ -68,6 +69,16 @@ static const unsigned long LIGHT_READ_INTERVAL = 500;  // Read ambient light eve
 // Motor thermal polling (one-shot reads from ST processor)
 static unsigned long lastThermalRead = 0;
 static const unsigned long THERMAL_READ_INTERVAL = 2000;  // Read temps every 2s (slower)
+
+// Encoder polling (one-shot reads from ST processor)
+static unsigned long lastEncoderRead = 0;
+static const unsigned long ENCODER_READ_INTERVAL = 250;  // Read encoders every 250ms
+
+// Periodic drive demo
+static unsigned long lastDriveDemo = 0;
+static const unsigned long DRIVE_DEMO_INTERVAL = 120000;  // Every 2 minutes
+static int periodicDriveStep = -1;  // -1 = not running
+static unsigned long driveStepTimer = 0;
 
 // ============================================================================
 // Sleep Detection & Recovery
@@ -331,6 +342,60 @@ void loop() {
                 });
             }
 
+            // Periodically request encoder counts (one-shot from ST processor)
+            if (now - lastEncoderRead >= ENCODER_READ_INTERVAL) {
+                lastEncoderRead = now;
+                rvr.getEncoderCounts([](EncoderCountsReturn* r) {
+                    // Callback updates cached data - we read via getEncoders()
+                });
+            }
+
+            // Periodic drive demo every 2 minutes
+            if (periodicDriveStep == -1 && now - lastDriveDemo >= DRIVE_DEMO_INTERVAL) {
+                // Start a new drive sequence
+                periodicDriveStep = 0;
+                driveStepTimer = now;
+                Serial.println();
+                Serial.println("========================================");
+                Serial.println("=== Periodic Drive Demo ===");
+            }
+
+            // Execute drive steps if active
+            if (periodicDriveStep >= 0) {
+                if (now - driveStepTimer >= 2000) {
+                    driveStepTimer = now;
+                    switch (periodicDriveStep) {
+                        case 0:
+                            Serial.println("Forward (speed 100)...");
+                            rvr.rawMotors(RawMotorModes::forward, 100,
+                                          RawMotorModes::forward, 100);
+                            break;
+                        case 1:
+                            Serial.println("Stop...");
+                            rvr.driveStop();
+                            break;
+                        case 2:
+                            Serial.println("Spin left...");
+                            rvr.rawMotors(RawMotorModes::reverse, 80,
+                                          RawMotorModes::forward, 80);
+                            break;
+                        case 3:
+                            Serial.println("Stop.");
+                            rvr.driveStop();
+                            break;
+                        case 4:
+                            Serial.println("=== Drive Demo Complete ===");
+                            Serial.println("========================================");
+                            Serial.println();
+                            periodicDriveStep = -1;  // Done
+                            lastDriveDemo = now;     // Reset timer for next demo
+                            break;
+                    }
+                    if (periodicDriveStep >= 0) periodicDriveStep++;
+                }
+                break;  // Skip sensor display while driving
+            }
+
             // Continuous sensor display - loops forever
             if (now - lastPrintTime >= 500) {
                 lastPrintTime = now;
@@ -402,6 +467,14 @@ void loop() {
                     Serial.printf("Motors:  L:%.1fC(%s) R:%.1fC(%s)\n",
                                   thermal.leftMotorTemp, leftStat,
                                   thermal.rightMotorTemp, rightStat);
+                }
+
+                if (rvr.hasEncoderData()) {
+                    EncoderData enc = rvr.getEncoders();
+                    Serial.printf("Encoders: L:%ld  R:%ld ticks\n",
+                                  (long)enc.leftTicks, (long)enc.rightTicks);
+                } else {
+                    Serial.println("Waiting for encoder data...");
                 }
 
                 Serial.printf("Heading: %.1f degrees\n", rvr.getHeading());

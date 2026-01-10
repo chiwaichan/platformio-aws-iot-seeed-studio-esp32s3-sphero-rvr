@@ -31,12 +31,19 @@ SpheroRVR::SpheroRVR() :
     _colorNotifyCallback(nullptr),
     _magnetometerCallback(nullptr),
     _magnetometerCalibrationCallback(nullptr),
+    _ambientLightCallback(nullptr),
+    _motorThermalCallback(nullptr),
+    _motorThermalNotifyCallback(nullptr),
+    _encoderCallback(nullptr),
     _pendingProcessor(0),
     _imuData{0, 0, 0, 0},
     _accelData{0, 0, 0, 0},
     _gyroData{0, 0, 0, 0},
     _colorData{0, 0, 0, 0, 0, 0},
     _magnetometerData{0, 0, 0, 0, 0},
+    _ambientLightData{0, 0},
+    _motorThermalData{0, 0, ThermalProtectionStatus::ok, ThermalProtectionStatus::ok, 0},
+    _encoderData{0, 0, 0},
     _imuStreamEnabled(false),
     _accelStreamEnabled(false),
     _gyroStreamEnabled(false),
@@ -502,6 +509,37 @@ void SpheroRVR::processPacket() {
 
                 _motorThermalCallback(&result);
                 _motorThermalCallback = nullptr;
+            }
+        }
+        // Sensor: Get Encoder Counts
+        else if (did == RVR_DID_SENSOR && cid == RVR_CMD_GET_ENCODER_COUNTS) {
+            // Response format: [status] [left_ticks int32] [right_ticks int32]
+            // Based on pattern, expect 9 bytes: 1 status + 4 left + 4 right
+            if (_encoderCallback && dataLen >= 9) {
+                EncoderCountsReturn result;
+                result.isSuccessful = (_rxBuffer[idx] == 0);  // First byte is status
+
+                // Left encoder ticks (4-byte signed int, big-endian, starting at idx+1)
+                int32_t leftTicks = ((int32_t)_rxBuffer[idx+1] << 24) |
+                                   ((int32_t)_rxBuffer[idx+2] << 16) |
+                                   ((int32_t)_rxBuffer[idx+3] << 8) |
+                                   _rxBuffer[idx+4];
+                result.leftTicks = leftTicks;
+
+                // Right encoder ticks (4-byte signed int, big-endian)
+                int32_t rightTicks = ((int32_t)_rxBuffer[idx+5] << 24) |
+                                    ((int32_t)_rxBuffer[idx+6] << 16) |
+                                    ((int32_t)_rxBuffer[idx+7] << 8) |
+                                    _rxBuffer[idx+8];
+                result.rightTicks = rightTicks;
+
+                // Update cached data
+                _encoderData.leftTicks = result.leftTicks;
+                _encoderData.rightTicks = result.rightTicks;
+                _encoderData.timestamp = millis();
+
+                _encoderCallback(&result);
+                _encoderCallback = nullptr;
             }
         }
     }
@@ -1084,4 +1122,29 @@ MotorThermalData SpheroRVR::getMotorThermal() {
 
 bool SpheroRVR::hasMotorThermalData() {
     return _motorThermalData.timestamp > 0;
+}
+
+// ============================================================================
+// Wheel Encoders
+// ============================================================================
+
+void SpheroRVR::getEncoderCounts(EncoderCountsCallback callback) {
+    _encoderCallback = callback;
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_GET_ENCODER_COUNTS, nullptr, 0, true);
+}
+
+EncoderData SpheroRVR::getEncoders() {
+    return _encoderData;
+}
+
+int32_t SpheroRVR::getLeftEncoder() {
+    return _encoderData.leftTicks;
+}
+
+int32_t SpheroRVR::getRightEncoder() {
+    return _encoderData.rightTicks;
+}
+
+bool SpheroRVR::hasEncoderData() {
+    return _encoderData.timestamp > 0;
 }

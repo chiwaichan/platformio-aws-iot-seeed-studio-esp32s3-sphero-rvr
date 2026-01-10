@@ -305,6 +305,12 @@ struct MotorThermalProtectionReturn {
     ThermalProtectionStatus rightStatus;
 };
 
+struct EncoderCountsReturn {
+    bool isSuccessful;
+    int32_t leftTicks;          // Left wheel encoder ticks
+    int32_t rightTicks;         // Right wheel encoder ticks
+};
+
 // ============================================================================
 // Sensor Data Structures (for streaming)
 // ============================================================================
@@ -380,6 +386,12 @@ struct MotorThermalData {
     uint32_t timestamp;
 };
 
+struct EncoderData {
+    int32_t leftTicks;          // Left wheel encoder ticks (cumulative)
+    int32_t rightTicks;         // Right wheel encoder ticks (cumulative)
+    uint32_t timestamp;
+};
+
 // ============================================================================
 // Callback Types
 // ============================================================================
@@ -400,6 +412,7 @@ typedef void (*MagnetometerCalibrationCompleteCallback)(bool success);
 typedef void (*AmbientLightCallback)(AmbientLightReturn* result);
 typedef void (*MotorThermalProtectionCallback)(MotorThermalProtectionReturn* result);
 typedef void (*MotorThermalNotifyCallback)(MotorThermalData* data);
+typedef void (*EncoderCountsCallback)(EncoderCountsReturn* result);
 
 // Generic response callback
 typedef void (*GenericResponseCallback)(bool success, uint8_t errorCode);
@@ -742,6 +755,37 @@ public:
     bool hasMotorThermalData();
 
     // ========================================================================
+    // Wheel Encoders
+    // ========================================================================
+
+    /**
+     * Get encoder counts (one-shot).
+     * Returns cumulative tick counts for both wheels.
+     * @param callback Callback function receiving encoder data
+     */
+    void getEncoderCounts(EncoderCountsCallback callback);
+
+    /**
+     * Get latest encoder data.
+     */
+    EncoderData getEncoders();
+
+    /**
+     * Get left wheel encoder ticks.
+     */
+    int32_t getLeftEncoder();
+
+    /**
+     * Get right wheel encoder ticks.
+     */
+    int32_t getRightEncoder();
+
+    /**
+     * Check if encoder data has been received.
+     */
+    bool hasEncoderData();
+
+    // ========================================================================
     // LED Helper Methods (convenience wrappers)
     // ========================================================================
 
@@ -784,6 +828,7 @@ private:
     AmbientLightCallback _ambientLightCallback;
     MotorThermalProtectionCallback _motorThermalCallback;
     MotorThermalNotifyCallback _motorThermalNotifyCallback;
+    EncoderCountsCallback _encoderCallback;
 
     uint8_t _pendingProcessor;
 
@@ -795,6 +840,7 @@ private:
     MagnetometerData _magnetometerData;
     AmbientLightData _ambientLightData;
     MotorThermalData _motorThermalData;
+    EncoderData _encoderData;
 
     // Streaming state
     bool _imuStreamEnabled;
