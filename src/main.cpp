@@ -2,7 +2,7 @@
  * Sphero RVR Controller - ESP32S3 Demo
  *
  * ============================================================================
- * DEMO SEQUENCE - DO NOT MODIFY THIS ORDER
+ * DEMO SEQUENCE
  * ============================================================================
  * 1. System Info    - Nordic & ST firmware versions
  * 2. Battery Status - Percentage & state
@@ -14,6 +14,7 @@
  *    IMU:   Pitch:    4.71  Roll:   -5.64  Yaw:    0.19
  *    Accel: X:  -0.094g  Y:  -0.075g  Z:   0.947g
  *    Gyro:  X:     0.1   Y:    -0.1   Z:     0.0 deg/s
+ *    Color: R:  128  G:   64  B:   32  Conf: 85%
  *    Heading: 0.2 degrees
  *
  * ============================================================================
@@ -225,9 +226,15 @@ void loop() {
             if (now - stateTimer > 500) {
                 Serial.println();
                 Serial.println("=== Sensor Streaming (continuous) ===");
-                Serial.println("Starting IMU + Accelerometer + Gyroscope...");
+                Serial.println("Starting IMU + Accelerometer + Gyroscope + Color...");
                 Serial.println();
+
+                // Start motion sensors on ST processor
                 rvr.startSensorStreaming(100);
+
+                // Start color sensor on Nordic processor
+                rvr.startColorStreaming(100);
+
                 state = DemoState::STREAMING_LOOP;
                 lastPrintTime = now;
             }
@@ -239,22 +246,32 @@ void loop() {
             if (now - lastPrintTime >= 500) {
                 lastPrintTime = now;
 
+                Serial.println("----------------------------------------");
+
                 if (rvr.hasIMUData()) {
                     IMUData imu = rvr.getIMU();
                     AccelerometerData accel = rvr.getAccelerometer();
                     GyroscopeData gyro = rvr.getGyroscope();
 
-                    Serial.println("----------------------------------------");
                     Serial.printf("IMU:   Pitch: %7.2f  Roll: %7.2f  Yaw: %7.2f\n",
                                   imu.pitch, imu.roll, imu.yaw);
                     Serial.printf("Accel: X: %7.3fg  Y: %7.3fg  Z: %7.3fg\n",
                                   accel.x, accel.y, accel.z);
                     Serial.printf("Gyro:  X: %7.1f   Y: %7.1f   Z: %7.1f deg/s\n",
                                   gyro.x, gyro.y, gyro.z);
-                    Serial.printf("Heading: %.1f degrees\n", rvr.getHeading());
                 } else {
                     Serial.println("Waiting for IMU data...");
                 }
+
+                if (rvr.hasColorData()) {
+                    ColorData color = rvr.getColor();
+                    Serial.printf("Color: R: %4d  G: %4d  B: %4d  Conf: %3d%%\n",
+                                  color.r, color.g, color.b, color.confidence);
+                } else {
+                    Serial.println("Waiting for color data...");
+                }
+
+                Serial.printf("Heading: %.1f degrees\n", rvr.getHeading());
             }
             break;
     }

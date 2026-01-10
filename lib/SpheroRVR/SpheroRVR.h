@@ -68,11 +68,46 @@
 #define RVR_CMD_DRIVE_STOP              0x42
 
 // Sensor Commands (0x18)
-#define RVR_CMD_CONFIGURE_STREAMING     0x39
-#define RVR_CMD_START_STREAMING         0x3A
-#define RVR_CMD_STOP_STREAMING          0x3B
-#define RVR_CMD_CLEAR_STREAMING         0x3C
-#define RVR_CMD_STREAMING_DATA_NOTIFY   0x3D
+#define RVR_CMD_ENABLE_GYRO_MAX_NOTIFY          0x0F
+#define RVR_CMD_GYRO_MAX_NOTIFY                 0x10
+#define RVR_CMD_RESET_LOCATOR_XY                0x13
+#define RVR_CMD_SET_LOCATOR_FLAGS               0x17
+#define RVR_CMD_GET_BOT_TO_BOT_IR_READINGS      0x22
+#define RVR_CMD_GET_RGBC_SENSOR_VALUES          0x23
+#define RVR_CMD_MAGNETOMETER_CALIBRATE          0x25
+#define RVR_CMD_START_IR_BROADCASTING           0x27
+#define RVR_CMD_START_IR_FOLLOWING              0x28
+#define RVR_CMD_STOP_IR_BROADCASTING            0x29
+#define RVR_CMD_IR_MESSAGE_RECEIVED_NOTIFY      0x2C
+#define RVR_CMD_GET_AMBIENT_LIGHT               0x30
+#define RVR_CMD_STOP_IR_FOLLOWING               0x32
+#define RVR_CMD_START_IR_EVADING                0x33
+#define RVR_CMD_STOP_IR_EVADING                 0x34
+#define RVR_CMD_ENABLE_COLOR_DETECTION_NOTIFY   0x35
+#define RVR_CMD_COLOR_DETECTION_NOTIFY          0x36
+#define RVR_CMD_GET_CURRENT_COLOR               0x37
+#define RVR_CMD_ENABLE_COLOR_DETECTION          0x38
+#define RVR_CMD_CONFIGURE_STREAMING             0x39
+#define RVR_CMD_START_STREAMING                 0x3A
+#define RVR_CMD_STOP_STREAMING                  0x3B
+#define RVR_CMD_CLEAR_STREAMING                 0x3C
+#define RVR_CMD_STREAMING_DATA_NOTIFY           0x3D
+#define RVR_CMD_ENABLE_IR_MESSAGE_NOTIFY        0x3E
+#define RVR_CMD_SEND_IR_MESSAGE                 0x3F
+#define RVR_CMD_GET_TEMPERATURE                 0x4A
+#define RVR_CMD_GET_MOTOR_THERMAL_STATUS        0x4B
+#define RVR_CMD_ENABLE_MOTOR_THERMAL_NOTIFY     0x4C
+#define RVR_CMD_MOTOR_THERMAL_NOTIFY            0x4D
+#define RVR_CMD_MAGNETOMETER_CALIBRATION_DONE   0x51
+#define RVR_CMD_GET_MAGNETOMETER                0x52
+#define RVR_CMD_GET_ENCODER_COUNTS              0x53
+
+// IO Commands (0x1A) - Color Palette
+#define RVR_CMD_GET_ACTIVE_COLOR_PALETTE        0x44
+#define RVR_CMD_SET_ACTIVE_COLOR_PALETTE        0x45
+#define RVR_CMD_GET_COLOR_IDENTIFICATION        0x46
+#define RVR_CMD_LOAD_COLOR_PALETTE              0x47
+#define RVR_CMD_SAVE_COLOR_PALETTE              0x48
 
 // Streaming Service IDs (indices in SDK streaming_services dict)
 #define RVR_STREAM_QUATERNION       0
@@ -225,6 +260,23 @@ struct GetMotorFaultStateReturn {
     bool isFault;
 };
 
+struct GetCurrentColorReturn {
+    bool isSuccessful;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    uint8_t colorIndex;
+    float confidence;  // 0.0 to 1.0
+};
+
+struct RGBCSensorValuesReturn {
+    bool isSuccessful;
+    uint16_t red;
+    uint16_t green;
+    uint16_t blue;
+    uint16_t clear;
+};
+
 // ============================================================================
 // Sensor Data Structures (for streaming)
 // ============================================================================
@@ -296,6 +348,9 @@ typedef void (*DidSleepNotifyCallback)(bool isSuccessful);
 typedef void (*MotorStallNotifyCallback)(MotorStallNotifyReturn* result);
 typedef void (*MotorFaultNotifyCallback)(MotorFaultNotifyReturn* result);
 typedef void (*GetMotorFaultStateCallback)(GetMotorFaultStateReturn* result);
+typedef void (*GetCurrentColorCallback)(GetCurrentColorReturn* result);
+typedef void (*RGBCSensorValuesCallback)(RGBCSensorValuesReturn* result);
+typedef void (*ColorDetectionNotifyCallback)(ColorData* data);
 
 // Generic response callback
 typedef void (*GenericResponseCallback)(bool success, uint8_t errorCode);
@@ -486,6 +541,56 @@ public:
     bool hasIMUData();
 
     // ========================================================================
+    // Color Sensor
+    // ========================================================================
+
+    /**
+     * Enable or disable the color detection sensor.
+     * Must be called before using color streaming or one-shot reads.
+     * @param enabled True to enable, false to disable
+     */
+    void enableColorDetection(bool enabled);
+
+    /**
+     * Start color detection streaming at specified interval.
+     * Color detection must be enabled first with enableColorDetection(true).
+     * Note: Color sensor streams from Nordic processor (separate from IMU/Accel/Gyro on ST).
+     * @param intervalMs Streaming interval in milliseconds (min 33ms)
+     */
+    void startColorStreaming(uint16_t intervalMs = 50);
+
+    /**
+     * Stop color streaming.
+     */
+    void stopColorStreaming();
+
+    /**
+     * Get current detected color (one-shot read).
+     * Color detection must be enabled first.
+     * @param callback Callback function receiving color data
+     */
+    void getCurrentDetectedColor(GetCurrentColorCallback callback);
+
+    /**
+     * Get raw RGBC sensor values (one-shot read).
+     * @param callback Callback function receiving raw values
+     */
+    void getRGBCSensorValues(RGBCSensorValuesCallback callback);
+
+    /**
+     * Set callback for continuous color detection notifications.
+     * Called when streaming is active and color is detected.
+     * @param callback Callback function or nullptr to disable
+     */
+    void setColorDetectionNotifyCallback(ColorDetectionNotifyCallback callback);
+
+    /** Get latest color data from streaming. */
+    ColorData getColor();
+
+    /** Check if color data has been received. */
+    bool hasColorData();
+
+    // ========================================================================
     // LED Helper Methods (convenience wrappers)
     // ========================================================================
 
@@ -520,6 +625,9 @@ private:
     MotorFaultNotifyCallback _motorFaultNotifyCallback;
     WillSleepNotifyCallback _willSleepCallback;
     DidSleepNotifyCallback _didSleepCallback;
+    GetCurrentColorCallback _currentColorCallback;
+    RGBCSensorValuesCallback _rgbcCallback;
+    ColorDetectionNotifyCallback _colorNotifyCallback;
 
     uint8_t _pendingProcessor;
 
@@ -527,15 +635,19 @@ private:
     IMUData _imuData;
     AccelerometerData _accelData;
     GyroscopeData _gyroData;
+    ColorData _colorData;
 
     // Streaming state
     bool _imuStreamEnabled;
     bool _accelStreamEnabled;
     bool _gyroStreamEnabled;
+    bool _colorStreamEnabled;
+    bool _colorDetectionEnabled;
     uint16_t _streamInterval;
 
     // Track which services are enabled in current slot config
-    uint8_t _enabledServicesSlot1;  // Bitmask of enabled services
+    uint8_t _enabledServicesSlot1ST;      // ST processor (IMU, Accel, Gyro)
+    uint8_t _enabledServicesSlot1Nordic;  // Nordic processor (Color)
 
     // Internal methods
     void sendCommand(uint8_t targetId, uint8_t did, uint8_t cid,
@@ -545,8 +657,9 @@ private:
     void writeEscaped(uint8_t byte);
 
     // Streaming helpers
-    void configureAndStartStreaming(uint16_t intervalMs);
-    void processStreamingData(uint8_t* data, uint8_t len);
+    void configureAndStartStreamingST(uint16_t intervalMs);
+    void configureAndStartStreamingNordic(uint16_t intervalMs);
+    void processStreamingData(uint8_t* data, uint8_t len, uint8_t processor);
     float normalizeValue(uint32_t raw, float minVal, float maxVal);
 };
 

@@ -26,15 +26,22 @@ SpheroRVR::SpheroRVR() :
     _motorFaultNotifyCallback(nullptr),
     _willSleepCallback(nullptr),
     _didSleepCallback(nullptr),
+    _currentColorCallback(nullptr),
+    _rgbcCallback(nullptr),
+    _colorNotifyCallback(nullptr),
     _pendingProcessor(0),
     _imuData{0, 0, 0, 0},
     _accelData{0, 0, 0, 0},
     _gyroData{0, 0, 0, 0},
+    _colorData{0, 0, 0, 0, 0, 0},
     _imuStreamEnabled(false),
     _accelStreamEnabled(false),
     _gyroStreamEnabled(false),
+    _colorStreamEnabled(false),
+    _colorDetectionEnabled(false),
     _streamInterval(50),
-    _enabledServicesSlot1(0) {
+    _enabledServicesSlot1ST(0),
+    _enabledServicesSlot1Nordic(0) {
 }
 
 // ============================================================================
@@ -308,11 +315,14 @@ void SpheroRVR::processPacket() {
     // Parse header
     uint8_t flags = _rxBuffer[0];
     uint8_t idx = 1;
+    uint8_t sourceProcessor = 0;
 
     // Skip target if present
     if (flags & RVR_FLAGS_HAS_TARGET) idx++;
-    // Skip source if present
-    if (flags & RVR_FLAGS_HAS_SOURCE) idx++;
+    // Extract source if present (for streaming data, we need to know which processor)
+    if (flags & RVR_FLAGS_HAS_SOURCE) {
+        sourceProcessor = _rxBuffer[idx++];
+    }
 
     uint8_t did = _rxBuffer[idx++];
     uint8_t cid = _rxBuffer[idx++];
@@ -372,6 +382,33 @@ void SpheroRVR::processPacket() {
                 _motorFaultCallback = nullptr;
             }
         }
+        // Sensor: Get Current Detected Color
+        else if (did == RVR_DID_SENSOR && cid == RVR_CMD_GET_CURRENT_COLOR) {
+            if (_currentColorCallback && dataLen >= 5) {
+                GetCurrentColorReturn result;
+                result.isSuccessful = true;
+                result.r = _rxBuffer[idx];
+                result.g = _rxBuffer[idx + 1];
+                result.b = _rxBuffer[idx + 2];
+                result.colorIndex = _rxBuffer[idx + 3];
+                result.confidence = _rxBuffer[idx + 4] / 255.0f;
+                _currentColorCallback(&result);
+                _currentColorCallback = nullptr;
+            }
+        }
+        // Sensor: Get RGBC Sensor Values
+        else if (did == RVR_DID_SENSOR && cid == RVR_CMD_GET_RGBC_SENSOR_VALUES) {
+            if (_rgbcCallback && dataLen >= 8) {
+                RGBCSensorValuesReturn result;
+                result.isSuccessful = true;
+                result.red = (_rxBuffer[idx] << 8) | _rxBuffer[idx + 1];
+                result.green = (_rxBuffer[idx + 2] << 8) | _rxBuffer[idx + 3];
+                result.blue = (_rxBuffer[idx + 4] << 8) | _rxBuffer[idx + 5];
+                result.clear = (_rxBuffer[idx + 6] << 8) | _rxBuffer[idx + 7];
+                _rgbcCallback(&result);
+                _rgbcCallback = nullptr;
+            }
+        }
     }
 
     // ========================================================================
@@ -412,7 +449,25 @@ void SpheroRVR::processPacket() {
     // Sensor: Streaming Data Notify
     else if (did == RVR_DID_SENSOR && cid == RVR_CMD_STREAMING_DATA_NOTIFY) {
         if (dataLen >= 1) {
-            processStreamingData(&_rxBuffer[idx], dataLen);
+            // Use source processor to determine how to parse the data
+            // If no source in header, assume ST processor for backwards compatibility
+            uint8_t processor = sourceProcessor ? sourceProcessor : RVR_PROCESSOR_ST;
+            processStreamingData(&_rxBuffer[idx], dataLen, processor);
+        }
+    }
+    // Sensor: Color Detection Notify (async notification from Nordic)
+    else if (did == RVR_DID_SENSOR && cid == RVR_CMD_COLOR_DETECTION_NOTIFY) {
+        if (dataLen >= 5) {
+            _colorData.r = _rxBuffer[idx];
+            _colorData.g = _rxBuffer[idx + 1];
+            _colorData.b = _rxBuffer[idx + 2];
+            _colorData.index = _rxBuffer[idx + 3];
+            _colorData.confidence = _rxBuffer[idx + 4];
+            _colorData.timestamp = millis();
+
+            if (_colorNotifyCallback) {
+                _colorNotifyCallback(&_colorData);
+            }
         }
     }
 }
@@ -424,19 +479,19 @@ void SpheroRVR::processPacket() {
 void SpheroRVR::startIMUStreaming(uint16_t intervalMs) {
     _imuStreamEnabled = true;
     _streamInterval = intervalMs < 33 ? 33 : intervalMs;  // Min 33ms
-    configureAndStartStreaming(_streamInterval);
+    configureAndStartStreamingST(_streamInterval);
 }
 
 void SpheroRVR::startAccelerometerStreaming(uint16_t intervalMs) {
     _accelStreamEnabled = true;
     _streamInterval = intervalMs < 33 ? 33 : intervalMs;
-    configureAndStartStreaming(_streamInterval);
+    configureAndStartStreamingST(_streamInterval);
 }
 
 void SpheroRVR::startGyroscopeStreaming(uint16_t intervalMs) {
     _gyroStreamEnabled = true;
     _streamInterval = intervalMs < 33 ? 33 : intervalMs;
-    configureAndStartStreaming(_streamInterval);
+    configureAndStartStreamingST(_streamInterval);
 }
 
 void SpheroRVR::startSensorStreaming(uint16_t intervalMs) {
@@ -444,14 +499,14 @@ void SpheroRVR::startSensorStreaming(uint16_t intervalMs) {
     _accelStreamEnabled = true;
     _gyroStreamEnabled = true;
     _streamInterval = intervalMs < 33 ? 33 : intervalMs;
-    configureAndStartStreaming(_streamInterval);
+    configureAndStartStreamingST(_streamInterval);
 }
 
 void SpheroRVR::stopSensorStreaming() {
     _imuStreamEnabled = false;
     _accelStreamEnabled = false;
     _gyroStreamEnabled = false;
-    _enabledServicesSlot1 = 0;
+    _enabledServicesSlot1ST = 0;
 
     // Stop streaming on ST processor
     sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_STOP_STREAMING, nullptr, 0);
@@ -459,39 +514,39 @@ void SpheroRVR::stopSensorStreaming() {
     sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_CLEAR_STREAMING, nullptr, 0);
 }
 
-void SpheroRVR::configureAndStartStreaming(uint16_t intervalMs) {
-    // Stop any existing streaming first
+void SpheroRVR::configureAndStartStreamingST(uint16_t intervalMs) {
+    // Stop any existing streaming first on ST processor
     sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_STOP_STREAMING, nullptr, 0);
     delay(10);
     sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_CLEAR_STREAMING, nullptr, 0);
     delay(10);
 
-    // Build configuration for slot 1 (IMU, accelerometer, gyroscope are all on ST processor, slot 1)
+    // Build configuration for slot 1 (IMU, accelerometer, gyroscope are all on ST processor)
     // Format: [service_index_hi, service_index_lo, data_size, ...]
     uint8_t configData[32];
     uint8_t configLen = 0;
 
-    _enabledServicesSlot1 = 0;
+    _enabledServicesSlot1ST = 0;
 
     if (_imuStreamEnabled) {
         configData[configLen++] = 0x00;  // Service index high byte
         configData[configLen++] = RVR_STREAM_IMU;  // Service index low byte (1)
         configData[configLen++] = RVR_STREAM_SIZE_32BIT;  // Data size
-        _enabledServicesSlot1 |= (1 << RVR_STREAM_IMU);
+        _enabledServicesSlot1ST |= (1 << RVR_STREAM_IMU);
     }
 
     if (_accelStreamEnabled) {
         configData[configLen++] = 0x00;
         configData[configLen++] = RVR_STREAM_ACCELEROMETER;  // (2)
         configData[configLen++] = RVR_STREAM_SIZE_32BIT;
-        _enabledServicesSlot1 |= (1 << RVR_STREAM_ACCELEROMETER);
+        _enabledServicesSlot1ST |= (1 << RVR_STREAM_ACCELEROMETER);
     }
 
     if (_gyroStreamEnabled) {
         configData[configLen++] = 0x00;
         configData[configLen++] = RVR_STREAM_GYROSCOPE;  // (4)
         configData[configLen++] = RVR_STREAM_SIZE_32BIT;
-        _enabledServicesSlot1 |= (1 << RVR_STREAM_GYROSCOPE);
+        _enabledServicesSlot1ST |= (1 << RVR_STREAM_GYROSCOPE);
     }
 
     if (configLen == 0) return;  // Nothing to configure
@@ -514,6 +569,45 @@ void SpheroRVR::configureAndStartStreaming(uint16_t intervalMs) {
     sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_START_STREAMING, startData, 2);
 }
 
+void SpheroRVR::configureAndStartStreamingNordic(uint16_t intervalMs) {
+    // Stop any existing streaming on Nordic processor
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_SENSOR, RVR_CMD_STOP_STREAMING, nullptr, 0);
+    delay(10);
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_SENSOR, RVR_CMD_CLEAR_STREAMING, nullptr, 0);
+    delay(10);
+
+    // Build configuration for slot 1 (Color detection is on Nordic processor)
+    uint8_t configData[32];
+    uint8_t configLen = 0;
+
+    _enabledServicesSlot1Nordic = 0;
+
+    if (_colorStreamEnabled) {
+        configData[configLen++] = 0x00;  // Service index high byte
+        configData[configLen++] = RVR_STREAM_COLOR_DETECTION;  // Service index (3)
+        configData[configLen++] = RVR_STREAM_SIZE_8BIT;  // Color uses 8-bit values
+        _enabledServicesSlot1Nordic |= (1 << RVR_STREAM_COLOR_DETECTION);
+    }
+
+    if (configLen == 0) return;  // Nothing to configure
+
+    // Configure streaming service for slot 1
+    uint8_t cmdData[33];
+    cmdData[0] = RVR_SLOT_1;  // Token/slot
+    memcpy(&cmdData[1], configData, configLen);
+
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_SENSOR, RVR_CMD_CONFIGURE_STREAMING,
+                cmdData, configLen + 1);
+    delay(10);
+
+    // Start streaming with interval
+    uint8_t startData[2];
+    startData[0] = (intervalMs >> 8) & 0xFF;
+    startData[1] = intervalMs & 0xFF;
+
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_SENSOR, RVR_CMD_START_STREAMING, startData, 2);
+}
+
 float SpheroRVR::normalizeValue(uint32_t raw, float minVal, float maxVal) {
     // Normalize 32-bit unsigned int to float range
     // Raw value 0 -> minVal, 0xFFFFFFFF -> maxVal
@@ -521,7 +615,7 @@ float SpheroRVR::normalizeValue(uint32_t raw, float minVal, float maxVal) {
     return (float)(minVal + normalized * (maxVal - minVal));
 }
 
-void SpheroRVR::processStreamingData(uint8_t* data, uint8_t len) {
+void SpheroRVR::processStreamingData(uint8_t* data, uint8_t len, uint8_t processor) {
     if (len < 1) return;
 
     // First byte contains token info
@@ -533,82 +627,104 @@ void SpheroRVR::processStreamingData(uint8_t* data, uint8_t len) {
     if (status != 0) return;  // Invalid data
     if (slot != RVR_SLOT_1) return;  // We only configured slot 1
 
-    // Parse sensor data based on what we enabled
-    // Each 32-bit sensor value is 4 bytes, big-endian
     uint8_t offset = 1;
     uint32_t now = millis();
 
-    // Data comes in order of service indices (sorted by index)
-    // IMU (index 1): pitch, roll, yaw - 3 x 4 bytes = 12 bytes
-    if (_imuStreamEnabled && _enabledServicesSlot1 & (1 << RVR_STREAM_IMU)) {
-        if (offset + 12 <= len) {
-            uint32_t rawPitch = ((uint32_t)data[offset] << 24) |
+    if (processor == RVR_PROCESSOR_ST) {
+        // Parse ST processor data (IMU, Accelerometer, Gyroscope)
+        // Each 32-bit sensor value is 4 bytes, big-endian
+        // Data comes in order of service indices (sorted by index)
+
+        // IMU (index 1): pitch, roll, yaw - 3 x 4 bytes = 12 bytes
+        if (_imuStreamEnabled && _enabledServicesSlot1ST & (1 << RVR_STREAM_IMU)) {
+            if (offset + 12 <= len) {
+                uint32_t rawPitch = ((uint32_t)data[offset] << 24) |
+                                   ((uint32_t)data[offset+1] << 16) |
+                                   ((uint32_t)data[offset+2] << 8) |
+                                   data[offset+3];
+                uint32_t rawRoll = ((uint32_t)data[offset+4] << 24) |
+                                  ((uint32_t)data[offset+5] << 16) |
+                                  ((uint32_t)data[offset+6] << 8) |
+                                  data[offset+7];
+                uint32_t rawYaw = ((uint32_t)data[offset+8] << 24) |
+                                 ((uint32_t)data[offset+9] << 16) |
+                                 ((uint32_t)data[offset+10] << 8) |
+                                 data[offset+11];
+
+                _imuData.pitch = normalizeValue(rawPitch, -180.0f, 180.0f);
+                _imuData.roll = normalizeValue(rawRoll, -90.0f, 90.0f);
+                _imuData.yaw = normalizeValue(rawYaw, -180.0f, 180.0f);
+                _imuData.timestamp = now;
+
+                offset += 12;
+            }
+        }
+
+        // Accelerometer (index 2): x, y, z - 3 x 4 bytes = 12 bytes
+        if (_accelStreamEnabled && _enabledServicesSlot1ST & (1 << RVR_STREAM_ACCELEROMETER)) {
+            if (offset + 12 <= len) {
+                uint32_t rawX = ((uint32_t)data[offset] << 24) |
                                ((uint32_t)data[offset+1] << 16) |
                                ((uint32_t)data[offset+2] << 8) |
                                data[offset+3];
-            uint32_t rawRoll = ((uint32_t)data[offset+4] << 24) |
-                              ((uint32_t)data[offset+5] << 16) |
-                              ((uint32_t)data[offset+6] << 8) |
-                              data[offset+7];
-            uint32_t rawYaw = ((uint32_t)data[offset+8] << 24) |
-                             ((uint32_t)data[offset+9] << 16) |
-                             ((uint32_t)data[offset+10] << 8) |
-                             data[offset+11];
+                uint32_t rawY = ((uint32_t)data[offset+4] << 24) |
+                               ((uint32_t)data[offset+5] << 16) |
+                               ((uint32_t)data[offset+6] << 8) |
+                               data[offset+7];
+                uint32_t rawZ = ((uint32_t)data[offset+8] << 24) |
+                               ((uint32_t)data[offset+9] << 16) |
+                               ((uint32_t)data[offset+10] << 8) |
+                               data[offset+11];
 
-            _imuData.pitch = normalizeValue(rawPitch, -180.0f, 180.0f);
-            _imuData.roll = normalizeValue(rawRoll, -90.0f, 90.0f);
-            _imuData.yaw = normalizeValue(rawYaw, -180.0f, 180.0f);
-            _imuData.timestamp = now;
+                _accelData.x = normalizeValue(rawX, -16.0f, 16.0f);
+                _accelData.y = normalizeValue(rawY, -16.0f, 16.0f);
+                _accelData.z = normalizeValue(rawZ, -16.0f, 16.0f);
+                _accelData.timestamp = now;
 
-            offset += 12;
+                offset += 12;
+            }
+        }
+
+        // Gyroscope (index 4): x, y, z - 3 x 4 bytes = 12 bytes
+        if (_gyroStreamEnabled && _enabledServicesSlot1ST & (1 << RVR_STREAM_GYROSCOPE)) {
+            if (offset + 12 <= len) {
+                uint32_t rawX = ((uint32_t)data[offset] << 24) |
+                               ((uint32_t)data[offset+1] << 16) |
+                               ((uint32_t)data[offset+2] << 8) |
+                               data[offset+3];
+                uint32_t rawY = ((uint32_t)data[offset+4] << 24) |
+                               ((uint32_t)data[offset+5] << 16) |
+                               ((uint32_t)data[offset+6] << 8) |
+                               data[offset+7];
+                uint32_t rawZ = ((uint32_t)data[offset+8] << 24) |
+                               ((uint32_t)data[offset+9] << 16) |
+                               ((uint32_t)data[offset+10] << 8) |
+                               data[offset+11];
+
+                _gyroData.x = normalizeValue(rawX, -2000.0f, 2000.0f);
+                _gyroData.y = normalizeValue(rawY, -2000.0f, 2000.0f);
+                _gyroData.z = normalizeValue(rawZ, -2000.0f, 2000.0f);
+                _gyroData.timestamp = now;
+            }
         }
     }
+    else if (processor == RVR_PROCESSOR_NORDIC) {
+        // Parse Nordic processor data (Color detection)
+        // Color data: R, G, B, colorIndex, confidence (5 bytes of 8-bit values)
+        if (_colorStreamEnabled && _enabledServicesSlot1Nordic & (1 << RVR_STREAM_COLOR_DETECTION)) {
+            if (offset + 5 <= len) {
+                _colorData.r = data[offset];
+                _colorData.g = data[offset + 1];
+                _colorData.b = data[offset + 2];
+                _colorData.index = data[offset + 3];
+                _colorData.confidence = data[offset + 4];
+                _colorData.timestamp = now;
 
-    // Accelerometer (index 2): x, y, z - 3 x 4 bytes = 12 bytes
-    if (_accelStreamEnabled && _enabledServicesSlot1 & (1 << RVR_STREAM_ACCELEROMETER)) {
-        if (offset + 12 <= len) {
-            uint32_t rawX = ((uint32_t)data[offset] << 24) |
-                           ((uint32_t)data[offset+1] << 16) |
-                           ((uint32_t)data[offset+2] << 8) |
-                           data[offset+3];
-            uint32_t rawY = ((uint32_t)data[offset+4] << 24) |
-                           ((uint32_t)data[offset+5] << 16) |
-                           ((uint32_t)data[offset+6] << 8) |
-                           data[offset+7];
-            uint32_t rawZ = ((uint32_t)data[offset+8] << 24) |
-                           ((uint32_t)data[offset+9] << 16) |
-                           ((uint32_t)data[offset+10] << 8) |
-                           data[offset+11];
-
-            _accelData.x = normalizeValue(rawX, -16.0f, 16.0f);
-            _accelData.y = normalizeValue(rawY, -16.0f, 16.0f);
-            _accelData.z = normalizeValue(rawZ, -16.0f, 16.0f);
-            _accelData.timestamp = now;
-
-            offset += 12;
-        }
-    }
-
-    // Gyroscope (index 4): x, y, z - 3 x 4 bytes = 12 bytes
-    if (_gyroStreamEnabled && _enabledServicesSlot1 & (1 << RVR_STREAM_GYROSCOPE)) {
-        if (offset + 12 <= len) {
-            uint32_t rawX = ((uint32_t)data[offset] << 24) |
-                           ((uint32_t)data[offset+1] << 16) |
-                           ((uint32_t)data[offset+2] << 8) |
-                           data[offset+3];
-            uint32_t rawY = ((uint32_t)data[offset+4] << 24) |
-                           ((uint32_t)data[offset+5] << 16) |
-                           ((uint32_t)data[offset+6] << 8) |
-                           data[offset+7];
-            uint32_t rawZ = ((uint32_t)data[offset+8] << 24) |
-                           ((uint32_t)data[offset+9] << 16) |
-                           ((uint32_t)data[offset+10] << 8) |
-                           data[offset+11];
-
-            _gyroData.x = normalizeValue(rawX, -2000.0f, 2000.0f);
-            _gyroData.y = normalizeValue(rawY, -2000.0f, 2000.0f);
-            _gyroData.z = normalizeValue(rawZ, -2000.0f, 2000.0f);
-            _gyroData.timestamp = now;
+                // Call notification callback if set
+                if (_colorNotifyCallback) {
+                    _colorNotifyCallback(&_colorData);
+                }
+            }
         }
     }
 }
@@ -702,4 +818,57 @@ void SpheroRVR::setAllLEDsColor(uint8_t r, uint8_t g, uint8_t b) {
     values[30] = (r + g + b) / 3;  // Undercarriage white (average)
 
     setAllLeds(ledGroup, values, 31);
+}
+
+// ============================================================================
+// Color Sensor
+// ============================================================================
+
+void SpheroRVR::enableColorDetection(bool enabled) {
+    _colorDetectionEnabled = enabled;
+    uint8_t data[1] = { enabled ? (uint8_t)1 : (uint8_t)0 };
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_SENSOR, RVR_CMD_ENABLE_COLOR_DETECTION, data, 1);
+}
+
+void SpheroRVR::startColorStreaming(uint16_t intervalMs) {
+    if (!_colorDetectionEnabled) {
+        // Auto-enable color detection if not already enabled
+        enableColorDetection(true);
+        delay(50);  // Give sensor time to initialize
+    }
+    _colorStreamEnabled = true;
+    _streamInterval = intervalMs < 33 ? 33 : intervalMs;
+    configureAndStartStreamingNordic(_streamInterval);
+}
+
+void SpheroRVR::stopColorStreaming() {
+    _colorStreamEnabled = false;
+    _enabledServicesSlot1Nordic = 0;
+
+    // Stop streaming on Nordic processor
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_SENSOR, RVR_CMD_STOP_STREAMING, nullptr, 0);
+    delay(10);
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_SENSOR, RVR_CMD_CLEAR_STREAMING, nullptr, 0);
+}
+
+void SpheroRVR::getCurrentDetectedColor(GetCurrentColorCallback callback) {
+    _currentColorCallback = callback;
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_SENSOR, RVR_CMD_GET_CURRENT_COLOR, nullptr, 0, true);
+}
+
+void SpheroRVR::getRGBCSensorValues(RGBCSensorValuesCallback callback) {
+    _rgbcCallback = callback;
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_SENSOR, RVR_CMD_GET_RGBC_SENSOR_VALUES, nullptr, 0, true);
+}
+
+void SpheroRVR::setColorDetectionNotifyCallback(ColorDetectionNotifyCallback callback) {
+    _colorNotifyCallback = callback;
+}
+
+ColorData SpheroRVR::getColor() {
+    return _colorData;
+}
+
+bool SpheroRVR::hasColorData() {
+    return _colorData.timestamp > 0;
 }
