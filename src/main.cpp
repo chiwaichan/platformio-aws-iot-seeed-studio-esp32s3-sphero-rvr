@@ -30,10 +30,21 @@
  */
 
 #include <Arduino.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
 #include <SpheroRVR.h>
 
 #define RVR_RX_PIN 44
 #define RVR_TX_PIN 43
+
+// OLED Display on XIAO Expansion Board (128x64 SSD1306)
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET -1
+#define OLED_I2C_ADDR 0x3C
+
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 // Demo state machine
 enum class DemoState {
@@ -110,6 +121,109 @@ void onDidSleep(bool success) {
 }
 
 // ============================================================================
+// OLED Display Update
+// ============================================================================
+
+void updateOLED() {
+    display.clearDisplay();
+    display.setTextSize(1);      // 6x8 pixels per char = 21 chars x 8 lines
+    display.setTextColor(SSD1306_WHITE);
+    display.setCursor(0, 0);
+
+    char buf[22];  // 21 chars + null
+
+    // Line 0: IMU (Pitch, Roll, Yaw) - abbreviated
+    if (rvr.hasIMUData()) {
+        IMUData imu = rvr.getIMU();
+        snprintf(buf, sizeof(buf), "P%+.0f R%+.0f Y%+.0f",
+                 imu.pitch, imu.roll, imu.yaw);
+        display.println(buf);
+    } else {
+        display.println("IMU: waiting...");
+    }
+
+    // Line 1: Accelerometer
+    if (rvr.hasIMUData()) {
+        AccelerometerData a = rvr.getAccelerometer();
+        snprintf(buf, sizeof(buf), "A:%+.1f %+.1f %+.1fg",
+                 a.x, a.y, a.z);
+        display.println(buf);
+    } else {
+        display.println("");
+    }
+
+    // Line 2: Gyroscope
+    if (rvr.hasIMUData()) {
+        GyroscopeData g = rvr.getGyroscope();
+        snprintf(buf, sizeof(buf), "G:%+.0f %+.0f %+.0f d/s",
+                 g.x, g.y, g.z);
+        display.println(buf);
+    } else {
+        display.println("");
+    }
+
+    // Line 3: Color RGB + confidence
+    if (rvr.hasColorData()) {
+        ColorData c = rvr.getColor();
+        int conf = (c.confidence * 100) / 255;
+        snprintf(buf, sizeof(buf), "C:%d,%d,%d %d%%",
+                 c.r, c.g, c.b, conf);
+        display.println(buf);
+    } else {
+        display.println("Color: waiting...");
+    }
+
+    // Line 4: Compass + Light
+    if (rvr.hasMagnetometerData()) {
+        float compass = rvr.getCompassHeading();
+        const char* dir;
+        if (compass >= 337.5 || compass < 22.5)       dir = "N";
+        else if (compass >= 22.5 && compass < 67.5)   dir = "NE";
+        else if (compass >= 67.5 && compass < 112.5)  dir = "E";
+        else if (compass >= 112.5 && compass < 157.5) dir = "SE";
+        else if (compass >= 157.5 && compass < 202.5) dir = "S";
+        else if (compass >= 202.5 && compass < 247.5) dir = "SW";
+        else if (compass >= 247.5 && compass < 292.5) dir = "W";
+        else                                          dir = "NW";
+
+        float lux = rvr.hasAmbientLightData() ? rvr.getAmbientLight() : 0;
+        snprintf(buf, sizeof(buf), "Cmp:%.0f%s Lux:%.0f",
+                 compass, dir, lux);
+        display.println(buf);
+    } else {
+        display.println("Compass: waiting...");
+    }
+
+    // Line 5: Motor temps
+    if (rvr.hasMotorThermalData()) {
+        MotorThermalData t = rvr.getMotorThermal();
+        const char* stat = (t.leftStatus == ThermalProtectionStatus::ok &&
+                           t.rightStatus == ThermalProtectionStatus::ok) ? "OK" : "!";
+        snprintf(buf, sizeof(buf), "Mot:%.0f/%.0fC %s",
+                 t.leftMotorTemp, t.rightMotorTemp, stat);
+        display.println(buf);
+    } else {
+        display.println("Motors: waiting...");
+    }
+
+    // Line 6: Encoders
+    if (rvr.hasEncoderData()) {
+        EncoderData e = rvr.getEncoders();
+        snprintf(buf, sizeof(buf), "Enc:%ld/%ld",
+                 (long)e.leftTicks, (long)e.rightTicks);
+        display.println(buf);
+    } else {
+        display.println("Enc: waiting...");
+    }
+
+    // Line 7: Heading
+    snprintf(buf, sizeof(buf), "Head:%.1f deg", rvr.getHeading());
+    display.println(buf);
+
+    display.display();
+}
+
+// ============================================================================
 // Callbacks
 // ============================================================================
 
@@ -156,6 +270,23 @@ void setup() {
     Serial.println("  XIAO ESP32S3 - Sphero RVR Controller");
     Serial.println("==========================================");
     Serial.println();
+
+    // Initialize OLED display
+    Wire.begin();  // Uses default I2C pins (SDA=D4/GPIO5, SCL=D5/GPIO6)
+    if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR)) {
+        Serial.println("OLED display not found!");
+    } else {
+        Serial.println("OLED display initialized");
+        display.clearDisplay();
+        display.setTextSize(1);
+        display.setTextColor(SSD1306_WHITE);
+        display.setCursor(0, 0);
+        display.println("Sphero RVR");
+        display.println("Controller");
+        display.println();
+        display.println("Connecting...");
+        display.display();
+    }
 
     Serial1.begin(115200, SERIAL_8N1, RVR_RX_PIN, RVR_TX_PIN);
     rvr.configUART(&Serial1);
@@ -358,6 +489,13 @@ void loop() {
                 Serial.println();
                 Serial.println("========================================");
                 Serial.println("=== Periodic Drive Demo ===");
+
+                // Show on OLED
+                display.clearDisplay();
+                display.setTextSize(2);
+                display.setCursor(10, 24);
+                display.println("DRIVING...");
+                display.display();
             }
 
             // Execute drive steps if active
@@ -478,6 +616,9 @@ void loop() {
                 }
 
                 Serial.printf("Heading: %.1f degrees\n", rvr.getHeading());
+
+                // Update OLED display
+                updateOLED();
             }
             break;
     }
