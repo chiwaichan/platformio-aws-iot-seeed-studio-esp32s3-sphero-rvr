@@ -48,6 +48,41 @@ static int ledStep = 0;
 static int driveStep = 0;
 static unsigned long lastPrintTime = 0;
 
+// Sleep detection and keep-alive
+static unsigned long lastKeepAlive = 0;
+static unsigned long lastDataTimestamp = 0;
+static const unsigned long KEEP_ALIVE_INTERVAL = 30000;  // Send keep-alive every 30s
+static const unsigned long STALE_DATA_THRESHOLD = 2000;  // Data older than 2s = stale
+
+// ============================================================================
+// Sleep Detection & Recovery
+// ============================================================================
+
+void restartStreaming() {
+    Serial.println(">>> Restarting sensor streaming...");
+    rvr.startSensorStreaming(100);
+    rvr.startColorStreaming(100);
+}
+
+void wakeAndRestart() {
+    Serial.println(">>> RVR appears to be asleep - waking up...");
+    rvr.wake();
+    delay(500);  // Give RVR time to wake
+    restartStreaming();
+}
+
+void onWillSleep(bool success) {
+    // RVR is about to sleep - prevent it!
+    Serial.println(">>> RVR wants to sleep - sending wake to prevent...");
+    rvr.wake();
+}
+
+void onDidSleep(bool success) {
+    // RVR went to sleep - wake it up and restart
+    Serial.println(">>> RVR went to sleep - waking and restarting...");
+    wakeAndRestart();
+}
+
 // ============================================================================
 // Callbacks
 // ============================================================================
@@ -103,10 +138,15 @@ void setup() {
     Serial.printf("TX Pin: GPIO%d, RX Pin: GPIO%d\n", RVR_TX_PIN, RVR_RX_PIN);
     Serial.println();
 
+    // Register sleep callbacks to prevent/recover from auto-sleep
+    rvr.setWillSleepNotifyCallback(onWillSleep);
+    rvr.setDidSleepNotifyCallback(onDidSleep);
+
     rvr.wake();
 
     state = DemoState::INIT;
     stateTimer = millis();
+    lastKeepAlive = millis();
 }
 
 // ============================================================================
@@ -242,6 +282,14 @@ void loop() {
 
         // --------------------------------------------------------------------
         case DemoState::STREAMING_LOOP:
+            // Keep-alive: send periodic ping to prevent auto-sleep
+            if (now - lastKeepAlive >= KEEP_ALIVE_INTERVAL) {
+                lastKeepAlive = now;
+                rvr.getBatteryPercentage([](GetBatteryPercentageReturn* r) {
+                    // Silent callback - just keeping RVR awake
+                });
+            }
+
             // Continuous sensor display - loops forever
             if (now - lastPrintTime >= 500) {
                 lastPrintTime = now;
@@ -252,6 +300,15 @@ void loop() {
                     IMUData imu = rvr.getIMU();
                     AccelerometerData accel = rvr.getAccelerometer();
                     GyroscopeData gyro = rvr.getGyroscope();
+
+                    // Check for stale data (RVR may have gone to sleep)
+                    if (now - imu.timestamp > STALE_DATA_THRESHOLD) {
+                        Serial.println(">>> STALE DATA DETECTED - RVR may be asleep!");
+                        wakeAndRestart();
+                        lastDataTimestamp = now;  // Reset to avoid repeated triggers
+                        break;
+                    }
+                    lastDataTimestamp = imu.timestamp;
 
                     Serial.printf("IMU:   Pitch: %7.2f  Roll: %7.2f  Yaw: %7.2f\n",
                                   imu.pitch, imu.roll, imu.yaw);
@@ -266,7 +323,7 @@ void loop() {
                 if (rvr.hasColorData()) {
                     ColorData color = rvr.getColor();
                     Serial.printf("Color: R: %4d  G: %4d  B: %4d  Conf: %3d%%\n",
-                                  color.r, color.g, color.b, color.confidence);
+                                  color.r, color.g, color.b, (color.confidence * 100) / 255);
                 } else {
                     Serial.println("Waiting for color data...");
                 }
