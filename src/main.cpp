@@ -1,34 +1,60 @@
 #include <Arduino.h>
+#include <SpheroRVR.h>
 
-// Counter for loop iterations
-uint32_t loopCount = 0;
+// XIAO ESP32S3 UART pins for RVR communication
+// Connect: ESP32S3 TX (D6/GPIO43) -> RVR RX
+//          ESP32S3 RX (D7/GPIO44) -> RVR TX
+//          GND -> GND
+#define RVR_RX_PIN 44
+#define RVR_TX_PIN 43
 
-void setup() {
-    // Initialize serial communication
-    Serial.begin(115200);
+static bool nordicVersionReceived = false;
+static bool stVersionReceived = false;
 
-    // Wait for serial connection (needed for native USB)
-    while (!Serial) {
-        delay(10);
+void onVersionReceived(uint8_t processor, RvrVersion version) {
+    const char* name = (processor == RVR_PROCESSOR_NORDIC) ? "Nordic" : "ST";
+
+    if (version.valid) {
+        Serial.printf("[%s] Firmware: %d.%d.%d\n",
+            name, version.major, version.minor, version.revision);
+    } else {
+        Serial.printf("[%s] Failed to get version\n", name);
     }
 
-    delay(1000);  // Give time for serial monitor to connect
+    if (processor == RVR_PROCESSOR_NORDIC) nordicVersionReceived = true;
+    if (processor == RVR_PROCESSOR_ST) stVersionReceived = true;
+}
+
+void setup() {
+    Serial.begin(115200);
+    delay(3000);  // Wait for USB CDC to initialize
 
     Serial.println();
     Serial.println("==========================================");
-    Serial.println("  Seeed Studio XIAO ESP32S3 - Initialized");
+    Serial.println("  XIAO ESP32S3 - Sphero RVR Controller");
     Serial.println("==========================================");
     Serial.println();
+
+    // Configure Serial1 for RVR communication
+    Serial1.begin(115200, SERIAL_8N1, RVR_RX_PIN, RVR_TX_PIN);
+    rvr.begin(&Serial1);
+
+    Serial.println("Waiting for RVR...");
+    delay(2000);
+
+    Serial.println("Requesting firmware versions...\n");
+
+    rvr.getMainApplicationVersion(RVR_PROCESSOR_NORDIC, onVersionReceived);
+    delay(100);
+    rvr.getMainApplicationVersion(RVR_PROCESSOR_ST, onVersionReceived);
 }
 
 void loop() {
-    loopCount++;
+    rvr.poll();
 
-    Serial.print("[Loop ");
-    Serial.print(loopCount);
-    Serial.print("] XIAO ESP32S3 running - uptime: ");
-    Serial.print(millis() / 1000);
-    Serial.println(" seconds");
-
-    delay(1000);  // Print every second
+    static bool done = false;
+    if (nordicVersionReceived && stVersionReceived && !done) {
+        Serial.println("\nRVR connection established!");
+        done = true;
+    }
 }
