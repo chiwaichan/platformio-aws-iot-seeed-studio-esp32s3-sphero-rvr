@@ -23,7 +23,7 @@
 // Timing configuration
 #define WIFI_CONNECT_TIMEOUT 20000
 #define MQTT_RECONNECT_DELAY 5000
-#define TELEMETRY_PUBLISH_INTERVAL 5000  // Publish every 5 seconds
+#define TELEMETRY_PUBLISH_INTERVAL 60000  // Publish every 1 minute
 
 // Certificate paths in SPIFFS
 #define CA_CERT_PATH "/certs/dev/ca.crt"

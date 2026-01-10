@@ -335,6 +335,102 @@ void onBatteryState(GetBatteryVoltageStateReturn* result) {
 }
 
 // ============================================================================
+// MQTT Command Handler
+// ============================================================================
+
+void handleMqttMessage(char* topic, byte* payload, unsigned int length) {
+    // Null-terminate the payload
+    char message[512];
+    if (length > sizeof(message) - 1) length = sizeof(message) - 1;
+    memcpy(message, payload, length);
+    message[length] = '\0';
+
+    Serial.printf("[MQTT] Received on %s: %s\n", topic, message);
+
+    // Parse JSON
+    JsonDocument doc;
+    DeserializationError error = deserializeJson(doc, message);
+    if (error) {
+        Serial.printf("[MQTT] JSON parse error: %s\n", error.c_str());
+        return;
+    }
+
+    const char* command = doc["command"];
+    if (!command) {
+        Serial.println("[MQTT] No 'command' field in message");
+        return;
+    }
+
+    // Handle commands
+    if (strcmp(command, "drive") == 0) {
+        int speed = doc["speed"] | 0;
+        int heading = doc["heading"] | 0;
+        Serial.printf("[CMD] Drive: speed=%d, heading=%d\n", speed, heading);
+        rvr.driveWithHeading(speed, heading);
+    }
+    else if (strcmp(command, "tank") == 0) {
+        int left = doc["left"] | 0;
+        int right = doc["right"] | 0;
+        Serial.printf("[CMD] Tank: left=%d, right=%d\n", left, right);
+        rvr.driveTankNormalized(left, right);
+    }
+    else if (strcmp(command, "raw") == 0) {
+        int leftSpeed = doc["left_speed"] | 0;
+        int rightSpeed = doc["right_speed"] | 0;
+        const char* leftDir = doc["left_dir"] | "forward";
+        const char* rightDir = doc["right_dir"] | "forward";
+        RawMotorModes leftMode = (strcmp(leftDir, "reverse") == 0) ? RawMotorModes::reverse : RawMotorModes::forward;
+        RawMotorModes rightMode = (strcmp(rightDir, "reverse") == 0) ? RawMotorModes::reverse : RawMotorModes::forward;
+        Serial.printf("[CMD] Raw: L=%d(%s) R=%d(%s)\n", leftSpeed, leftDir, rightSpeed, rightDir);
+        rvr.rawMotors(leftMode, leftSpeed, rightMode, rightSpeed);
+    }
+    else if (strcmp(command, "stop") == 0) {
+        Serial.println("[CMD] Stop");
+        rvr.driveStop();
+    }
+    else if (strcmp(command, "reset_yaw") == 0) {
+        Serial.println("[CMD] Reset yaw");
+        rvr.resetYaw();
+    }
+    else if (strcmp(command, "reset_locator") == 0) {
+        Serial.println("[CMD] Reset locator");
+        rvr.resetLocator();
+    }
+    else if (strcmp(command, "headlights") == 0) {
+        int r = doc["r"] | 0;
+        int g = doc["g"] | 0;
+        int b = doc["b"] | 0;
+        Serial.printf("[CMD] Headlights: RGB(%d,%d,%d)\n", r, g, b);
+        rvr.setHeadlights(r, g, b);
+    }
+    else if (strcmp(command, "brakelights") == 0) {
+        int r = doc["r"] | 0;
+        int g = doc["g"] | 0;
+        int b = doc["b"] | 0;
+        Serial.printf("[CMD] Brakelights: RGB(%d,%d,%d)\n", r, g, b);
+        rvr.setBrakelights(r, g, b);
+    }
+    else if (strcmp(command, "leds") == 0) {
+        int r = doc["r"] | 0;
+        int g = doc["g"] | 0;
+        int b = doc["b"] | 0;
+        Serial.printf("[CMD] All LEDs: RGB(%d,%d,%d)\n", r, g, b);
+        rvr.setAllLEDsColor(r, g, b);
+    }
+    else if (strcmp(command, "wake") == 0) {
+        Serial.println("[CMD] Wake RVR");
+        rvr.wake();
+    }
+    else if (strcmp(command, "sleep") == 0) {
+        Serial.println("[CMD] Sleep RVR");
+        rvr.sleep();
+    }
+    else {
+        Serial.printf("[MQTT] Unknown command: %s\n", command);
+    }
+}
+
+// ============================================================================
 // Setup
 // ============================================================================
 
@@ -393,6 +489,7 @@ void setup() {
     Serial.println("=== AWS IoT Initialization ===");
     if (awsIoT.begin()) {
         Serial.println("SPIFFS and certificates loaded");
+        awsIoT.setCallback(handleMqttMessage);  // Register command handler
         if (awsIoT.connectWiFi()) {
             awsIoT.connectMQTT();
         }
