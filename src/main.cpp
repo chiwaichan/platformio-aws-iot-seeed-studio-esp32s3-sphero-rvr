@@ -16,6 +16,7 @@
  *    Gyro:  X:     0.1   Y:    -0.1   Z:     0.0 deg/s
  *    Color: R:  128  G:   64  B:   32  Conf: 85%
  *    Compass: 45.3 degrees (NE)
+ *    Light:   1200 lux
  *    Heading: 0.2 degrees
  *
  * ============================================================================
@@ -58,6 +59,10 @@ static const unsigned long STALE_DATA_THRESHOLD = 2000;  // Data older than 2s =
 // Magnetometer polling (one-shot reads from ST processor)
 static unsigned long lastMagRead = 0;
 static const unsigned long MAG_READ_INTERVAL = 500;  // Read magnetometer every 500ms
+
+// Ambient light polling (one-shot reads from Nordic processor)
+static unsigned long lastLightRead = 0;
+static const unsigned long LIGHT_READ_INTERVAL = 500;  // Read ambient light every 500ms
 
 // ============================================================================
 // Sleep Detection & Recovery
@@ -305,6 +310,14 @@ void loop() {
                 });
             }
 
+            // Periodically request ambient light reading (one-shot from Nordic processor)
+            if (now - lastLightRead >= LIGHT_READ_INTERVAL) {
+                lastLightRead = now;
+                rvr.getAmbientLightSensorValue([](AmbientLightReturn* r) {
+                    // Callback updates cached data - we read via getAmbientLight()
+                });
+            }
+
             // Continuous sensor display - loops forever
             if (now - lastPrintTime >= 500) {
                 lastPrintTime = now;
@@ -358,6 +371,13 @@ void loop() {
                     Serial.printf("Compass: %.1f degrees (%s)\n", compass, dir);
                 } else {
                     Serial.println("Waiting for compass data...");
+                }
+
+                if (rvr.hasAmbientLightData()) {
+                    float lux = rvr.getAmbientLight();
+                    Serial.printf("Light:   %.0f lux\n", lux);
+                } else {
+                    Serial.println("Waiting for light data...");
                 }
 
                 Serial.printf("Heading: %.1f degrees\n", rvr.getHeading());

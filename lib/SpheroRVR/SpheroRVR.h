@@ -285,6 +285,11 @@ struct MagnetometerReadingReturn {
     float z;            // Magnetic field Z (microtesla)
 };
 
+struct AmbientLightReturn {
+    bool isSuccessful;
+    float light;        // Light level in lux (0 to ~120000)
+};
+
 // ============================================================================
 // Sensor Data Structures (for streaming)
 // ============================================================================
@@ -369,6 +374,7 @@ typedef void (*RGBCSensorValuesCallback)(RGBCSensorValuesReturn* result);
 typedef void (*ColorDetectionNotifyCallback)(ColorData* data);
 typedef void (*MagnetometerReadingCallback)(MagnetometerReadingReturn* result);
 typedef void (*MagnetometerCalibrationCompleteCallback)(bool success);
+typedef void (*AmbientLightCallback)(AmbientLightReturn* result);
 
 // Generic response callback
 typedef void (*GenericResponseCallback)(bool success, uint8_t errorCode);
@@ -650,6 +656,33 @@ public:
     bool hasMagnetometerData();
 
     // ========================================================================
+    // Ambient Light Sensor
+    // ========================================================================
+
+    /**
+     * Get ambient light sensor reading (one-shot).
+     * Returns light level in lux (0 to ~120000).
+     * @param callback Callback function receiving light data
+     */
+    void getAmbientLightSensorValue(AmbientLightCallback callback);
+
+    /**
+     * Get latest ambient light reading in lux.
+     * Note: Call getAmbientLightSensorValue() first to update the value.
+     */
+    float getAmbientLight();
+
+    /**
+     * Get latest ambient light data with timestamp.
+     */
+    AmbientLightData getAmbientLightData();
+
+    /**
+     * Check if ambient light data has been received.
+     */
+    bool hasAmbientLightData();
+
+    // ========================================================================
     // LED Helper Methods (convenience wrappers)
     // ========================================================================
 
@@ -689,6 +722,7 @@ private:
     ColorDetectionNotifyCallback _colorNotifyCallback;
     MagnetometerReadingCallback _magnetometerCallback;
     MagnetometerCalibrationCompleteCallback _magnetometerCalibrationCallback;
+    AmbientLightCallback _ambientLightCallback;
 
     uint8_t _pendingProcessor;
 
@@ -698,6 +732,7 @@ private:
     GyroscopeData _gyroData;
     ColorData _colorData;
     MagnetometerData _magnetometerData;
+    AmbientLightData _ambientLightData;
 
     // Streaming state
     bool _imuStreamEnabled;

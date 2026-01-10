@@ -449,6 +449,27 @@ void SpheroRVR::processPacket() {
                 _magnetometerCallback = nullptr;
             }
         }
+        // Sensor: Get Ambient Light
+        else if (did == RVR_DID_SENSOR && cid == RVR_CMD_GET_AMBIENT_LIGHT) {
+            // Response format: [status byte] [4-byte float big-endian]
+            if (_ambientLightCallback && dataLen >= 5) {
+                AmbientLightReturn result;
+                result.isSuccessful = (_rxBuffer[idx] == 0);  // First byte is status
+                // 32-bit float starts at idx+1 (big-endian)
+                uint32_t rawLight = ((uint32_t)_rxBuffer[idx+1] << 24) |
+                                   ((uint32_t)_rxBuffer[idx+2] << 16) |
+                                   ((uint32_t)_rxBuffer[idx+3] << 8) |
+                                   _rxBuffer[idx+4];
+                memcpy(&result.light, &rawLight, sizeof(float));
+
+                // Update cached data
+                _ambientLightData.light = result.light;
+                _ambientLightData.timestamp = millis();
+
+                _ambientLightCallback(&result);
+                _ambientLightCallback = nullptr;
+            }
+        }
     }
 
     // ========================================================================
@@ -958,4 +979,25 @@ MagnetometerData SpheroRVR::getMagnetometer() {
 
 bool SpheroRVR::hasMagnetometerData() {
     return _magnetometerData.timestamp > 0;
+}
+
+// ============================================================================
+// Ambient Light Sensor
+// ============================================================================
+
+void SpheroRVR::getAmbientLightSensorValue(AmbientLightCallback callback) {
+    _ambientLightCallback = callback;
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_SENSOR, RVR_CMD_GET_AMBIENT_LIGHT, nullptr, 0, true);
+}
+
+float SpheroRVR::getAmbientLight() {
+    return _ambientLightData.light;
+}
+
+AmbientLightData SpheroRVR::getAmbientLightData() {
+    return _ambientLightData;
+}
+
+bool SpheroRVR::hasAmbientLightData() {
+    return _ambientLightData.timestamp > 0;
 }
