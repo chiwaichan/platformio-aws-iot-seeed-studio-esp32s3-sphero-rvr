@@ -29,11 +29,14 @@ SpheroRVR::SpheroRVR() :
     _currentColorCallback(nullptr),
     _rgbcCallback(nullptr),
     _colorNotifyCallback(nullptr),
+    _magnetometerCallback(nullptr),
+    _magnetometerCalibrationCallback(nullptr),
     _pendingProcessor(0),
     _imuData{0, 0, 0, 0},
     _accelData{0, 0, 0, 0},
     _gyroData{0, 0, 0, 0},
     _colorData{0, 0, 0, 0, 0, 0},
+    _magnetometerData{0, 0, 0, 0, 0},
     _imuStreamEnabled(false),
     _accelStreamEnabled(false),
     _gyroStreamEnabled(false),
@@ -409,6 +412,43 @@ void SpheroRVR::processPacket() {
                 _rgbcCallback = nullptr;
             }
         }
+        // Sensor: Get Magnetometer Reading
+        else if (did == RVR_DID_SENSOR && cid == RVR_CMD_GET_MAGNETOMETER) {
+            if (_magnetometerCallback && dataLen >= 12) {
+                MagnetometerReadingReturn result;
+                result.isSuccessful = true;
+                // 3 x 32-bit floats (big-endian)
+                uint32_t rawX = ((uint32_t)_rxBuffer[idx] << 24) |
+                               ((uint32_t)_rxBuffer[idx+1] << 16) |
+                               ((uint32_t)_rxBuffer[idx+2] << 8) |
+                               _rxBuffer[idx+3];
+                uint32_t rawY = ((uint32_t)_rxBuffer[idx+4] << 24) |
+                               ((uint32_t)_rxBuffer[idx+5] << 16) |
+                               ((uint32_t)_rxBuffer[idx+6] << 8) |
+                               _rxBuffer[idx+7];
+                uint32_t rawZ = ((uint32_t)_rxBuffer[idx+8] << 24) |
+                               ((uint32_t)_rxBuffer[idx+9] << 16) |
+                               ((uint32_t)_rxBuffer[idx+10] << 8) |
+                               _rxBuffer[idx+11];
+                // Convert raw bits to float
+                memcpy(&result.x, &rawX, sizeof(float));
+                memcpy(&result.y, &rawY, sizeof(float));
+                memcpy(&result.z, &rawZ, sizeof(float));
+
+                // Update cached data
+                _magnetometerData.x = result.x;
+                _magnetometerData.y = result.y;
+                _magnetometerData.z = result.z;
+                // Calculate heading: atan2(y, x) converted to degrees
+                float heading = atan2(result.y, result.x) * 180.0f / M_PI;
+                if (heading < 0) heading += 360.0f;
+                _magnetometerData.heading = heading;
+                _magnetometerData.timestamp = millis();
+
+                _magnetometerCallback(&result);
+                _magnetometerCallback = nullptr;
+            }
+        }
     }
 
     // ========================================================================
@@ -446,6 +486,18 @@ void SpheroRVR::processPacket() {
             _motorFaultNotifyCallback(&result);
         }
     }
+    // Sensor: Magnetometer North Yaw Notify
+    else if (did == RVR_DID_SENSOR && cid == RVR_CMD_MAGNETOMETER_NORTH_YAW_NOTIFY) {
+        if (dataLen >= 2) {
+            // Yaw angle as 16-bit signed integer (degrees * 10)
+            int16_t yawRaw = (_rxBuffer[idx] << 8) | _rxBuffer[idx + 1];
+            float heading = yawRaw / 10.0f;
+            // Normalize to 0-360
+            if (heading < 0) heading += 360.0f;
+            _magnetometerData.heading = heading;
+            _magnetometerData.timestamp = millis();
+        }
+    }
     // Sensor: Streaming Data Notify
     else if (did == RVR_DID_SENSOR && cid == RVR_CMD_STREAMING_DATA_NOTIFY) {
         if (dataLen >= 1) {
@@ -468,6 +520,12 @@ void SpheroRVR::processPacket() {
             if (_colorNotifyCallback) {
                 _colorNotifyCallback(&_colorData);
             }
+        }
+    }
+    // Sensor: Magnetometer Calibration Complete Notify
+    else if (did == RVR_DID_SENSOR && cid == RVR_CMD_MAGNETOMETER_CALIBRATION_DONE) {
+        if (_magnetometerCalibrationCallback) {
+            _magnetometerCalibrationCallback(true);
         }
     }
 }
@@ -871,4 +929,33 @@ ColorData SpheroRVR::getColor() {
 
 bool SpheroRVR::hasColorData() {
     return _colorData.timestamp > 0;
+}
+
+// ============================================================================
+// Magnetometer / Compass
+// ============================================================================
+
+void SpheroRVR::getMagnetometerReading(MagnetometerReadingCallback callback) {
+    _magnetometerCallback = callback;
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_GET_MAGNETOMETER, nullptr, 0, true);
+}
+
+void SpheroRVR::magnetometerCalibrateToNorth() {
+    sendCommand(RVR_PROCESSOR_ST, RVR_DID_SENSOR, RVR_CMD_MAGNETOMETER_CALIBRATE, nullptr, 0);
+}
+
+void SpheroRVR::setMagnetometerCalibrationCompleteCallback(MagnetometerCalibrationCompleteCallback callback) {
+    _magnetometerCalibrationCallback = callback;
+}
+
+float SpheroRVR::getCompassHeading() {
+    return _magnetometerData.heading;
+}
+
+MagnetometerData SpheroRVR::getMagnetometer() {
+    return _magnetometerData;
+}
+
+bool SpheroRVR::hasMagnetometerData() {
+    return _magnetometerData.timestamp > 0;
 }

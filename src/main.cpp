@@ -15,6 +15,7 @@
  *    Accel: X:  -0.094g  Y:  -0.075g  Z:   0.947g
  *    Gyro:  X:     0.1   Y:    -0.1   Z:     0.0 deg/s
  *    Color: R:  128  G:   64  B:   32  Conf: 85%
+ *    Compass: 45.3 degrees (NE)
  *    Heading: 0.2 degrees
  *
  * ============================================================================
@@ -53,6 +54,10 @@ static unsigned long lastKeepAlive = 0;
 static unsigned long lastDataTimestamp = 0;
 static const unsigned long KEEP_ALIVE_INTERVAL = 30000;  // Send keep-alive every 30s
 static const unsigned long STALE_DATA_THRESHOLD = 2000;  // Data older than 2s = stale
+
+// Magnetometer polling (one-shot reads from ST processor)
+static unsigned long lastMagRead = 0;
+static const unsigned long MAG_READ_INTERVAL = 500;  // Read magnetometer every 500ms
 
 // ============================================================================
 // Sleep Detection & Recovery
@@ -266,7 +271,7 @@ void loop() {
             if (now - stateTimer > 500) {
                 Serial.println();
                 Serial.println("=== Sensor Streaming (continuous) ===");
-                Serial.println("Starting IMU + Accelerometer + Gyroscope + Color...");
+                Serial.println("Starting IMU + Accelerometer + Gyroscope + Color + Compass...");
                 Serial.println();
 
                 // Start motion sensors on ST processor
@@ -274,6 +279,8 @@ void loop() {
 
                 // Start color sensor on Nordic processor
                 rvr.startColorStreaming(100);
+
+                // Magnetometer is polled via getMagnetometerReading() in the loop
 
                 state = DemoState::STREAMING_LOOP;
                 lastPrintTime = now;
@@ -287,6 +294,14 @@ void loop() {
                 lastKeepAlive = now;
                 rvr.getBatteryPercentage([](GetBatteryPercentageReturn* r) {
                     // Silent callback - just keeping RVR awake
+                });
+            }
+
+            // Periodically request magnetometer reading (one-shot from ST processor)
+            if (now - lastMagRead >= MAG_READ_INTERVAL) {
+                lastMagRead = now;
+                rvr.getMagnetometerReading([](MagnetometerReadingReturn* r) {
+                    // Callback updates cached data - we read via getCompassHeading()
                 });
             }
 
@@ -326,6 +341,23 @@ void loop() {
                                   color.r, color.g, color.b, (color.confidence * 100) / 255);
                 } else {
                     Serial.println("Waiting for color data...");
+                }
+
+                if (rvr.hasMagnetometerData()) {
+                    float compass = rvr.getCompassHeading();
+                    // Convert heading to cardinal direction
+                    const char* dir;
+                    if (compass >= 337.5 || compass < 22.5)       dir = "N";
+                    else if (compass >= 22.5 && compass < 67.5)   dir = "NE";
+                    else if (compass >= 67.5 && compass < 112.5)  dir = "E";
+                    else if (compass >= 112.5 && compass < 157.5) dir = "SE";
+                    else if (compass >= 157.5 && compass < 202.5) dir = "S";
+                    else if (compass >= 202.5 && compass < 247.5) dir = "SW";
+                    else if (compass >= 247.5 && compass < 292.5) dir = "W";
+                    else                                          dir = "NW";
+                    Serial.printf("Compass: %.1f degrees (%s)\n", compass, dir);
+                } else {
+                    Serial.println("Waiting for compass data...");
                 }
 
                 Serial.printf("Heading: %.1f degrees\n", rvr.getHeading());

@@ -75,6 +75,7 @@
 #define RVR_CMD_GET_BOT_TO_BOT_IR_READINGS      0x22
 #define RVR_CMD_GET_RGBC_SENSOR_VALUES          0x23
 #define RVR_CMD_MAGNETOMETER_CALIBRATE          0x25
+#define RVR_CMD_MAGNETOMETER_NORTH_YAW_NOTIFY   0x26
 #define RVR_CMD_START_IR_BROADCASTING           0x27
 #define RVR_CMD_START_IR_FOLLOWING              0x28
 #define RVR_CMD_STOP_IR_BROADCASTING            0x29
@@ -277,6 +278,13 @@ struct RGBCSensorValuesReturn {
     uint16_t clear;
 };
 
+struct MagnetometerReadingReturn {
+    bool isSuccessful;
+    float x;            // Magnetic field X (microtesla)
+    float y;            // Magnetic field Y (microtesla)
+    float z;            // Magnetic field Z (microtesla)
+};
+
 // ============================================================================
 // Sensor Data Structures (for streaming)
 // ============================================================================
@@ -336,6 +344,14 @@ struct AmbientLightData {
     uint32_t timestamp;
 };
 
+struct MagnetometerData {
+    float x;            // Magnetic field X (microtesla)
+    float y;            // Magnetic field Y (microtesla)
+    float z;            // Magnetic field Z (microtesla)
+    float heading;      // Calculated compass heading (0-360 degrees)
+    uint32_t timestamp;
+};
+
 // ============================================================================
 // Callback Types
 // ============================================================================
@@ -351,6 +367,8 @@ typedef void (*GetMotorFaultStateCallback)(GetMotorFaultStateReturn* result);
 typedef void (*GetCurrentColorCallback)(GetCurrentColorReturn* result);
 typedef void (*RGBCSensorValuesCallback)(RGBCSensorValuesReturn* result);
 typedef void (*ColorDetectionNotifyCallback)(ColorData* data);
+typedef void (*MagnetometerReadingCallback)(MagnetometerReadingReturn* result);
+typedef void (*MagnetometerCalibrationCompleteCallback)(bool success);
 
 // Generic response callback
 typedef void (*GenericResponseCallback)(bool success, uint8_t errorCode);
@@ -591,6 +609,47 @@ public:
     bool hasColorData();
 
     // ========================================================================
+    // Magnetometer / Compass
+    // ========================================================================
+
+    /**
+     * Get magnetometer reading (one-shot).
+     * Returns magnetic field vector in microtesla.
+     * @param callback Callback function receiving magnetometer data
+     */
+    void getMagnetometerReading(MagnetometerReadingCallback callback);
+
+    /**
+     * Start magnetometer calibration to north.
+     * RVR should be placed on a flat surface and rotated 360 degrees slowly.
+     * Use setMagnetometerCalibrationCompleteCallback to know when done.
+     */
+    void magnetometerCalibrateToNorth();
+
+    /**
+     * Set callback for magnetometer calibration complete notification.
+     * @param callback Callback function or nullptr to disable
+     */
+    void setMagnetometerCalibrationCompleteCallback(MagnetometerCalibrationCompleteCallback callback);
+
+    /**
+     * Get compass heading from last magnetometer reading.
+     * Returns heading in degrees (0-360, where 0 = North).
+     * Note: Call getMagnetometerReading() first to update the value.
+     */
+    float getCompassHeading();
+
+    /**
+     * Get latest magnetometer data.
+     */
+    MagnetometerData getMagnetometer();
+
+    /**
+     * Check if magnetometer data has been received.
+     */
+    bool hasMagnetometerData();
+
+    // ========================================================================
     // LED Helper Methods (convenience wrappers)
     // ========================================================================
 
@@ -628,6 +687,8 @@ private:
     GetCurrentColorCallback _currentColorCallback;
     RGBCSensorValuesCallback _rgbcCallback;
     ColorDetectionNotifyCallback _colorNotifyCallback;
+    MagnetometerReadingCallback _magnetometerCallback;
+    MagnetometerCalibrationCompleteCallback _magnetometerCalibrationCallback;
 
     uint8_t _pendingProcessor;
 
@@ -636,6 +697,7 @@ private:
     AccelerometerData _accelData;
     GyroscopeData _gyroData;
     ColorData _colorData;
+    MagnetometerData _magnetometerData;
 
     // Streaming state
     bool _imuStreamEnabled;
