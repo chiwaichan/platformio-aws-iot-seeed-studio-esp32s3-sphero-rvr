@@ -21,7 +21,7 @@ This project uses a Seeed Studio XIAO ESP32S3 microcontroller to communicate wit
 |-----------|-------------|
 | [Seeed Studio XIAO ESP32S3](https://www.seeedstudio.com/XIAO-ESP32S3-p-5627.html) | Compact ESP32-S3 microcontroller with WiFi, 8MB flash |
 | [Sphero RVR](https://www.amazon.com/Sphero-RVR-All-Terrain-Programmable-Customizable/dp/B07RBBRQW3) | Programmable robot with motors, IMU, color sensor, encoders |
-| [XIAO Expansion Board](https://www.seeedstudio.com/Seeeduino-XIAO-Expansion-board-p-4746.html) | Optional - provides OLED display (128x64 SSD1306) |
+| [XIAO Expansion Board](https://www.seeedstudio.com/Seeeduino-XIAO-Expansion-board-p-4746.html) | Provides OLED display (128x64 SSD1306) for status info |
 | USB-C Cable | For programming and power |
 
 ### Wiring
