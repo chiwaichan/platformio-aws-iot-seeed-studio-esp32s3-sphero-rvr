@@ -91,8 +91,8 @@ The XIAO is powered directly from the RVR's 5V output.
 ### 1. Clone and Setup
 
 ```bash
-git clone https://github.com/chiwaichan/platformio-esp32s3-sphero-rvr.git
-cd platformio-esp32s3-sphero-rvr
+git clone https://github.com/chiwaichan/platformio-aws-iot-seeed-studio-esp32s3-sphero-rvr.git
+cd platformio-aws-iot-seeed-studio-esp32s3-sphero-rvr
 ```
 
 ### 2. Add Certificates
