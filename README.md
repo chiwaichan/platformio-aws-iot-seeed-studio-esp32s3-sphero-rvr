@@ -17,13 +17,18 @@ This project uses a Seeed Studio XIAO ESP32S3 microcontroller to communicate wit
 
 ### Wiring
 
+The Sphero RVR UART port has 4 pins (left to right when looking at the port):
+
 ```
 XIAO ESP32S3          Sphero RVR (UART Port)
 ─────────────         ─────────────────────
-GPIO43 (TX)    ───►   RX
-GPIO44 (RX)    ◄───   TX
-GND            ───►   GND
+GND            ───►   Pin 1 (GND)
+GPIO44 (RX)    ◄───   Pin 2 (TX)
+GPIO43 (TX)    ───►   Pin 3 (RX)
+5V             ◄───   Pin 4 (5V)
 ```
+
+The XIAO is powered directly from the RVR's 5V output.
 
 ## Software Requirements
 
