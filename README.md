@@ -2,6 +2,15 @@
 
 A cloud-connected robotics controller that bridges a Sphero RVR robot with AWS IoT Core, enabling remote telemetry monitoring and command execution from anywhere in the world.
 
+## Demo
+
+<p align="center">
+  <a href="https://youtube.com/shorts/WM8tDXyR6oo"><img src="seeed-studio.jpg" alt="Seeed Studio XIAO ESP32S3" width="400"/></a>
+  <a href="https://youtube.com/shorts/WM8tDXyR6oo"><img src="rvr.jpg" alt="Sphero RVR" width="400"/></a>
+</p>
+
+**[Watch the demo on YouTube](https://youtube.com/shorts/WM8tDXyR6oo)**
+
 ## Overview
 
 This project uses a Seeed Studio XIAO ESP32S3 microcontroller to communicate with a Sphero RVR robot via UART, while simultaneously connecting to AWS IoT Core over WiFi. The system publishes real-time sensor telemetry and accepts remote drive commands through MQTT.
