@@ -11,7 +11,7 @@ A cloud-connected robotics controller that bridges a Sphero RVR robot with AWS I
 
 **[Watch the demo on YouTube](https://youtube.com/shorts/WM8tDXyR6oo)**
 
-📝 **[Read the full blog post](https://www.chiwaichan.co.nz/blog/2026-01-19-sphero-rvr-aws-iot-esp32s3)**
+📝 **[Read the full blog post](https://www.chiwaichan.co.nz/blog/2026/01/19/sphero-rvr-aws-iot-esp32s3)**
 
 ## Overview
 
