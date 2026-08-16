@@ -215,8 +215,7 @@ enum class LEDs : uint8_t {
     leftBrakelightBlue = 26,
     rightBrakelightRed = 27,
     rightBrakelightGreen = 28,
-    rightBrakelightBlue = 29,
-    undercarriageWhite = 30
+    rightBrakelightBlue = 29
 };
 
 enum class Processors : uint8_t {
@@ -931,6 +930,14 @@ public:
 
     /** Set left and right status LEDs to specified RGB color. */
     void setStatusLEDs(uint8_t r, uint8_t g, uint8_t b);
+
+    /** Set independently addressable driving lights in one command. */
+    void setDriveLEDs(uint8_t leftHeadR, uint8_t leftHeadG, uint8_t leftHeadB,
+                      uint8_t rightHeadR, uint8_t rightHeadG, uint8_t rightHeadB,
+                      uint8_t leftStatusR, uint8_t leftStatusG, uint8_t leftStatusB,
+                      uint8_t rightStatusR, uint8_t rightStatusG, uint8_t rightStatusB,
+                      uint8_t leftRearR, uint8_t leftRearG, uint8_t leftRearB,
+                      uint8_t rightRearR, uint8_t rightRearG, uint8_t rightRearB);
 
     /** Set all LEDs to specified RGB color. */
     void setAllLEDsColor(uint8_t r, uint8_t g, uint8_t b);
