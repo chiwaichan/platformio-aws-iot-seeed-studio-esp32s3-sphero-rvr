@@ -207,11 +207,12 @@ void SpheroRVR::setAllLeds(uint32_t ledGroup, uint8_t* ledBrightnessValues, uint
         data[idx++] = ledBrightnessValues[i];
     }
 
-    sendCommand(RVR_PROCESSOR_ST, RVR_DID_IO, RVR_CMD_SET_ALL_LEDS, data, idx);
+    // RVR LED I/O is owned by the Nordic (primary) processor.
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_IO, RVR_CMD_SET_ALL_LEDS, data, idx);
 }
 
 void SpheroRVR::releaseLedRequests() {
-    sendCommand(RVR_PROCESSOR_ST, RVR_DID_IO, RVR_CMD_RELEASE_LED_REQUESTS, nullptr, 0);
+    sendCommand(RVR_PROCESSOR_NORDIC, RVR_DID_IO, RVR_CMD_RELEASE_LED_REQUESTS, nullptr, 0);
 }
 
 // ============================================================================
@@ -1035,20 +1036,52 @@ void SpheroRVR::setStatusLEDs(uint8_t r, uint8_t g, uint8_t b) {
     setAllLeds(ledGroup, values, 6);
 }
 
+void SpheroRVR::setDriveLEDs(
+    uint8_t leftHeadR, uint8_t leftHeadG, uint8_t leftHeadB,
+    uint8_t rightHeadR, uint8_t rightHeadG, uint8_t rightHeadB,
+    uint8_t leftStatusR, uint8_t leftStatusG, uint8_t leftStatusB,
+    uint8_t rightStatusR, uint8_t rightStatusG, uint8_t rightStatusB,
+    uint8_t leftRearR, uint8_t leftRearG, uint8_t leftRearB,
+    uint8_t rightRearR, uint8_t rightRearG, uint8_t rightRearB) {
+    uint8_t values[30] = {0};
+
+    values[static_cast<uint8_t>(LEDs::rightHeadlightRed)] = rightHeadR;
+    values[static_cast<uint8_t>(LEDs::rightHeadlightGreen)] = rightHeadG;
+    values[static_cast<uint8_t>(LEDs::rightHeadlightBlue)] = rightHeadB;
+    values[static_cast<uint8_t>(LEDs::leftHeadlightRed)] = leftHeadR;
+    values[static_cast<uint8_t>(LEDs::leftHeadlightGreen)] = leftHeadG;
+    values[static_cast<uint8_t>(LEDs::leftHeadlightBlue)] = leftHeadB;
+
+    values[static_cast<uint8_t>(LEDs::leftStatusIndicationRed)] = leftStatusR;
+    values[static_cast<uint8_t>(LEDs::leftStatusIndicationGreen)] = leftStatusG;
+    values[static_cast<uint8_t>(LEDs::leftStatusIndicationBlue)] = leftStatusB;
+    values[static_cast<uint8_t>(LEDs::rightStatusIndicationRed)] = rightStatusR;
+    values[static_cast<uint8_t>(LEDs::rightStatusIndicationGreen)] = rightStatusG;
+    values[static_cast<uint8_t>(LEDs::rightStatusIndicationBlue)] = rightStatusB;
+
+    values[static_cast<uint8_t>(LEDs::leftBrakelightRed)] = leftRearR;
+    values[static_cast<uint8_t>(LEDs::leftBrakelightGreen)] = leftRearG;
+    values[static_cast<uint8_t>(LEDs::leftBrakelightBlue)] = leftRearB;
+    values[static_cast<uint8_t>(LEDs::rightBrakelightRed)] = rightRearR;
+    values[static_cast<uint8_t>(LEDs::rightBrakelightGreen)] = rightRearG;
+    values[static_cast<uint8_t>(LEDs::rightBrakelightBlue)] = rightRearB;
+
+    setAllLeds(0x3FFFFFFF, values, 30);
+}
+
 void SpheroRVR::setAllLEDsColor(uint8_t r, uint8_t g, uint8_t b) {
     // Set all RGB LEDs (headlights, status, battery door, power button, brakelights)
-    uint32_t ledGroup = 0x7FFFFFFF;  // All 31 LEDs
+    uint32_t ledGroup = 0x3FFFFFFF;  // All 30 supported LED channels
 
     // Build brightness array for all LEDs in order
-    uint8_t values[31];
+    uint8_t values[30];
     for (int i = 0; i < 30; i += 3) {
         values[i] = r;
         values[i + 1] = g;
         values[i + 2] = b;
     }
-    values[30] = (r + g + b) / 3;  // Undercarriage white (average)
 
-    setAllLeds(ledGroup, values, 31);
+    setAllLeds(ledGroup, values, 30);
 }
 
 // ============================================================================
